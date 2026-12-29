@@ -627,44 +627,195 @@
 
   // ---- Drawing Helpers ----
   function drawBackground() {
-    // Warm sunlit sky / granary wall gradient
-    const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, '#f5e6c8');
-    grad.addColorStop(0.62, '#e8d0a4');
-    grad.addColorStop(1, '#d1b07b');
-    ctx.fillStyle = grad;
+    // Warm sunlit Mediterranean sky
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+    skyGrad.addColorStop(0, '#c8e4ef');
+    skyGrad.addColorStop(0.28, '#f0e2c3');
+    skyGrad.addColorStop(0.62, '#e6cb9c');
+    skyGrad.addColorStop(1, '#cba972');
+    ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle limestone arches in background
-    ctx.save();
-    ctx.fillStyle = 'rgba(255, 248, 232, 0.28)';
-    const archW = 140;
-    const count = Math.ceil(width / (archW + 40)) + 1;
-    for (let i = 0; i < count; i++) {
-      const ax = i * (archW + 40) - 20;
-      const ay = height * 0.14;
+    // Distant rolling hills
+    ctx.fillStyle = 'rgba(138, 158, 118, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.42);
+    ctx.quadraticCurveTo(width * 0.22, height * 0.28, width * 0.48, height * 0.38);
+    ctx.quadraticCurveTo(width * 0.78, height * 0.24, width, height * 0.36);
+    ctx.lineTo(width, height * 0.8);
+    ctx.lineTo(0, height * 0.8);
+    ctx.closePath();
+    ctx.fill();
+
+    // ---- Upper Terrace (left & right stone retaining walls) ----
+    const upperY = height * 0.27;
+    const midY = height * 0.47;
+    const lowY = layout.trayY - 22;
+
+    // Upper terrace wall
+    ctx.fillStyle = '#d9c49e';
+    ctx.fillRect(0, upperY, width, midY - upperY);
+    ctx.fillStyle = '#efe0c0';
+    ctx.fillRect(0, upperY - 6, width, 8);
+    ctx.strokeStyle = 'rgba(110, 86, 60, 0.22)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < width; x += 64) {
       ctx.beginPath();
-      ctx.moveTo(ax, height * 0.78);
-      ctx.lineTo(ax, ay + archW * 0.5);
-      ctx.arc(ax + archW * 0.5, ay + archW * 0.5, archW * 0.5, Math.PI, 0, false);
-      ctx.lineTo(ax + archW, height * 0.78);
+      ctx.moveTo(x, upperY);
+      ctx.lineTo(x, midY);
+      ctx.stroke();
+    }
+
+    // ---- Upper Cisterns perched on the upper terrace ----
+    function drawUpperCistern(cx, cy, cw, ch) {
+      // Stone basin body
+      ctx.fillStyle = '#cfc0a3';
+      roundRect(cx, cy, cw, ch, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(92, 70, 46, 0.38)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Rim cap
+      ctx.fillStyle = '#e7d7b8';
+      ctx.fillRect(cx - 4, cy - 4, cw + 8, 7);
+      // Shimmering water surface inside top rim
+      ctx.fillStyle = 'rgba(54, 160, 204, 0.72)';
+      ctx.fillRect(cx + 5, cy + 4, cw - 10, ch * 0.34);
+      const shim = Math.sin(waterWaveTime * 3 + cx * 0.05) * 2;
+      ctx.fillStyle = 'rgba(215, 245, 255, 0.65)';
+      ctx.fillRect(cx + 10 + shim, cy + 7, cw * 0.45, 3);
+    }
+    drawUpperCistern(width * 0.04, upperY - 38, Math.min(130, width * 0.14), 38);
+    drawUpperCistern(width * 0.78, upperY - 42, Math.min(150, width * 0.16), 42);
+
+    // ---- Terracotta & Limestone Granary Silos ----
+    function drawSilo(sx, baseY, sw, sh) {
+      // Cylinder body
+      const sGrad = ctx.createLinearGradient(sx, 0, sx + sw, 0);
+      sGrad.addColorStop(0, '#c8b08a');
+      sGrad.addColorStop(0.38, '#efe1c4');
+      sGrad.addColorStop(1, '#b59a72');
+      ctx.fillStyle = sGrad;
+      ctx.fillRect(sx, baseY - sh, sw, sh);
+      ctx.strokeStyle = 'rgba(92, 70, 46, 0.32)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(sx, baseY - sh, sw, sh);
+
+      // Horizontal reinforcing bands
+      ctx.fillStyle = 'rgba(138, 102, 56, 0.35)';
+      ctx.fillRect(sx, baseY - sh * 0.66, sw, 4);
+      ctx.fillRect(sx, baseY - sh * 0.33, sw, 4);
+
+      // Conical terracotta dome roof
+      ctx.fillStyle = '#c05e3e';
+      ctx.beginPath();
+      ctx.moveTo(sx - 6, baseY - sh);
+      ctx.quadraticCurveTo(sx + sw * 0.5, baseY - sh - sw * 0.52, sx + sw + 6, baseY - sh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(84, 34, 20, 0.4)';
+      ctx.stroke();
+
+      // Tiny arched grain window
+      ctx.fillStyle = 'rgba(72, 50, 28, 0.45)';
+      ctx.beginPath();
+      ctx.arc(sx + sw * 0.5, baseY - sh * 0.5, 6, Math.PI, 0);
+      ctx.lineTo(sx + sw * 0.5 + 6, baseY - sh * 0.5 + 10);
+      ctx.lineTo(sx + sw * 0.5 - 6, baseY - sh * 0.5 + 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Back row of silos on upper terrace
+    drawSilo(width * 0.21, upperY + 2, 52, 84);
+    drawSilo(width * 0.28, upperY + 2, 42, 66);
+    drawSilo(width * 0.62, upperY + 2, 58, 92);
+
+    // ---- Slanted Wooden Grain Elevator / Archimedes Screw Chute ----
+    ctx.save();
+    ctx.translate(width * 0.21 + 52, upperY - 40);
+    ctx.rotate(0.42);
+    ctx.fillStyle = '#8d5b32';
+    ctx.fillRect(0, -6, 98, 12);
+    ctx.strokeStyle = 'rgba(66, 39, 16, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(0, -6, 98, 12);
+    // Moving golden grain helix ticks
+    ctx.fillStyle = 'rgba(242, 201, 107, 0.72)';
+    const helixOffset = (waterWaveTime * 28) % 16;
+    for (let hx = helixOffset; hx < 94; hx += 16) {
+      ctx.fillRect(hx, -4, 5, 8);
+    }
+    ctx.restore();
+
+    // ---- Middle Terrace Retaining Wall & Arches ----
+    ctx.fillStyle = '#ceb489';
+    ctx.fillRect(0, midY, width, lowY - midY);
+    ctx.fillStyle = '#e7d4b1';
+    ctx.fillRect(0, midY - 5, width, 7);
+
+    // Recessed limestone arches along mid-terrace
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.26)';
+    const archW = 126;
+    const count = Math.ceil(width / (archW + 36)) + 1;
+    for (let i = 0; i < count; i++) {
+      const ax = i * (archW + 36) - 18;
+      const ay = midY + 18;
+      ctx.beginPath();
+      ctx.moveTo(ax, lowY);
+      ctx.lineTo(ax, ay + archW * 0.42);
+      ctx.arc(ax + archW * 0.5, ay + archW * 0.42, archW * 0.5, Math.PI, 0, false);
+      ctx.lineTo(ax + archW, lowY);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    // Stone floor strip
-    ctx.fillStyle = '#c29e6c';
-    ctx.fillRect(0, layout.trayY - 22, width, height - (layout.trayY - 22));
-    ctx.fillStyle = 'rgba(255, 245, 224, 0.35)';
-    ctx.fillRect(0, layout.trayY - 22, width, 4);
+    // ---- Flowing Water Channels (Aqueduct & Sluice) ----
+    function drawWaterChannel(y, h, dir = 1) {
+      // Stone channel bed
+      ctx.fillStyle = '#a8967a';
+      ctx.fillRect(0, y - 4, width, h + 8);
+      // Cerulean flowing water
+      ctx.fillStyle = 'rgba(42, 154, 198, 0.78)';
+      ctx.fillRect(0, y, width, h);
+      // Animated flow streaks
+      ctx.strokeStyle = 'rgba(218, 246, 255, 0.55)';
+      ctx.lineWidth = 2;
+      const shift = (waterWaveTime * 42 * dir) % 64;
+      for (let x = -64 + shift; x < width + 64; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + h * 0.5);
+        ctx.lineTo(x + 26, y + h * 0.5);
+        ctx.stroke();
+      }
+    }
+    drawWaterChannel(upperY + 12, 10, 1);
+    drawWaterChannel(midY + 6, 12, -1);
 
-    // Sunbeams
+    // Vertical waterfall chute from right upper cistern to mid channel
+    const wfX = width * 0.78 + 26;
+    ctx.fillStyle = 'rgba(62, 174, 218, 0.65)';
+    ctx.fillRect(wfX, upperY, 12, midY - upperY + 14);
+    ctx.fillStyle = 'rgba(225, 249, 255, 0.55)';
+    const dropShift = (waterWaveTime * 68) % 24;
+    for (let wy = upperY + dropShift; wy < midY + 8; wy += 24) {
+      ctx.fillRect(wfX + 3, wy, 6, 10);
+    }
+
+    // Main stone floor strip
+    ctx.fillStyle = '#c29e6c';
+    ctx.fillRect(0, lowY, width, height - lowY);
+    ctx.fillStyle = 'rgba(255, 245, 224, 0.35)';
+    ctx.fillRect(0, lowY, width, 4);
+
+    // Soft sunlit rays
     ctx.save();
-    ctx.globalAlpha = 0.09;
+    ctx.globalAlpha = 0.08;
     ctx.fillStyle = '#fff5d1';
     for (let i = 0; i < 3; i++) {
-      const bx = width * (0.12 + i * 0.28);
+      const bx = width * (0.1 + i * 0.3);
       ctx.beginPath();
       ctx.moveTo(bx, 0);
       ctx.lineTo(bx + 110, 0);
