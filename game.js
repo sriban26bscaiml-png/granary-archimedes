@@ -804,6 +804,92 @@
       ctx.fillRect(wfX + 3, wy, 6, 10);
     }
 
+    // ---- Rotating Archimedes Screw-Pumps lifting water parcels ----
+    function drawArchimedesScrew(x1, y1, x2, y2, speed = 1.6) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+
+      ctx.save();
+      ctx.translate(x1, y1);
+      ctx.rotate(angle);
+
+      // Wooden trough cylinder
+      const tGrad = ctx.createLinearGradient(0, -14, 0, 14);
+      tGrad.addColorStop(0, '#9c6638');
+      tGrad.addColorStop(0.5, '#734520');
+      tGrad.addColorStop(1, '#522e12');
+      ctx.fillStyle = tGrad;
+      roundRect(0, -13, len, 26, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#3d220d';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Inner dark channel glass strip
+      ctx.fillStyle = 'rgba(20, 62, 84, 0.55)';
+      ctx.fillRect(6, -8, len - 12, 16);
+
+      // Clip interior for rotating spiral + lifted water parcels
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(6, -9, len - 12, 18);
+      ctx.clip();
+
+      // Rotating helical screw blades
+      const phase = (waterWaveTime * speed * 28) % 22;
+      ctx.strokeStyle = '#d8a648';
+      ctx.lineWidth = 4;
+      for (let sx = -22 + phase; sx < len + 22; sx += 22) {
+        ctx.beginPath();
+        ctx.moveTo(sx, -10);
+        ctx.quadraticCurveTo(sx + 8, 0, sx + 16, 10);
+        ctx.stroke();
+      }
+
+      // Lifted water parcels traveling up the screw into the channel
+      const parcelPhase = (waterWaveTime * speed * 34) % 44;
+      for (let px = -12 + parcelPhase; px < len + 12; px += 44) {
+        const wGrad = ctx.createRadialGradient(px - 2, -2, 1, px, 0, 8);
+        wGrad.addColorStop(0, '#aef0ff');
+        wGrad.addColorStop(1, '#2296c9');
+        ctx.fillStyle = wGrad;
+        ctx.beginPath();
+        ctx.arc(px, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Brass mounting bands
+      ctx.fillStyle = '#d49a35';
+      ctx.fillRect(len * 0.25 - 3, -14, 6, 28);
+      ctx.fillRect(len * 0.75 - 3, -14, 6, 28);
+
+      // Rotating top gear / crank wheel
+      ctx.save();
+      ctx.translate(len - 4, 0);
+      ctx.rotate(waterWaveTime * speed * 2.2);
+      ctx.strokeStyle = '#c98e27';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(11, 0);
+      ctx.moveTo(0, -11);
+      ctx.lineTo(0, 11);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    // Left lower-to-mid screw-pump & upper-terrace screw-pump
+    drawArchimedesScrew(width * 0.04, lowY + 4, width * 0.16, midY + 12, 1.35);
+    drawArchimedesScrew(width * 0.88, midY + 10, width * 0.96, upperY + 16, 1.6);
+
     // Main stone floor strip
     ctx.fillStyle = '#c29e6c';
     ctx.fillRect(0, lowY, width, height - lowY);
