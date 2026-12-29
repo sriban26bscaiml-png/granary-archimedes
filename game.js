@@ -246,6 +246,14 @@
   let items = []; // active movable + fixed items
   let dragging = null; // { item, offsetX, offsetY }
 
+  // Interactive Archimedes screw-pumps state
+  let screwPumps = [
+    { id: 'lower', angleOffset: 0, spinAngle: 0, spinVel: 0, pumpBoost: 0 },
+    { id: 'upper', angleOffset: 0, spinAngle: 0, spinVel: 0, pumpBoost: 0 },
+  ];
+  let screwDrag = null; // { pump, mode: 'spin' | 'align', lastAngle }
+  let hoveredScrew = null; // { pump, mode }
+
   // Physics animation state
   let beamAngle = 0;
   let beamVel = 0;
@@ -560,28 +568,106 @@
     );
   }
 
+  function getScrewGeometry(idx) {
+    const upperY = height * 0.27;
+    const midY = height * 0.47;
+    const lowY = layout.trayY - 22;
+    const base =
+      idx === 0
+        ? { x1: width * 0.04, y1: lowY + 4, x2: width * 0.16, y2: midY + 12 }
+        : { x1: width * 0.88, y1: midY + 10, x2: width * 0.96, y2: upperY + 16 };
+    const dx = base.x2 - base.x1;
+    const dy = base.y2 - base.y1;
+    const len = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx) + screwPumps[idx].angleOffset;
+    const gearX = base.x1 + Math.cos(angle) * (len - 4);
+    const gearY = base.y1 + Math.sin(angle) * (len - 4);
+    return { x1: base.x1, y1: base.y1, len, angle, gearX, gearY };
+  }
+
+  function hitTestScrew(px, py) {
+    for (let i = 0; i < screwPumps.length; i++) {
+      const g = getScrewGeometry(i);
+      if (Math.hypot(px - g.gearX, py - g.gearY) <= 22) {
+        return { pump: screwPumps[i], idx: i, mode: 'spin', geom: g };
+      }
+      // Distance to line segment of screw trough
+      const dx = px - g.x1;
+      const dy = py - g.y1;
+      const cos = Math.cos(-g.angle);
+      const sin = Math.sin(-g.angle);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      if (lx >= 0 && lx <= g.len && Math.abs(ly) <= 20) {
+        return { pump: screwPumps[i], idx: i, mode: 'align', geom: g };
+      }
+    }
+    return null;
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     if (!gameStarted || levelWon) return;
     const p = getPointerPos(e);
     const it = hitTestItem(p.x, p.y);
-    if (!it) return;
-    canvas.setPointerCapture(e.pointerId);
-    canvas.classList.add('dragging');
-    dragging = {
-      item: it,
-      offsetX: p.x - it.x,
-      offsetY: p.y - it.y,
-    };
-    it.prevLocation = it.location;
-    it.prevSlot = it.slot;
-    it.location = 'drag';
-    it.slot = null;
-    updateGoalsUI();
+    if (it) {
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('dragging');
+      dragging = {
+        item: it,
+        offsetX: p.x - it.x,
+        offsetY: p.y - it.y,
+      };
+      it.prevLocation = it.location;
+      it.prevSlot = it.slot;
+      it.location = 'drag';
+      it.slot = null;
+      updateGoalsUI();
+      return;
+    }
+
+    const sc = hitTestScrew(p.x, p.y);
+    if (sc) {
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('dragging');
+      const refX = sc.mode === 'spin' ? sc.geom.gearX : sc.geom.x1;
+      const refY = sc.mode === 'spin' ? sc.geom.gearY : sc.geom.y1;
+      screwDrag = {
+        pump: sc.pump,
+        idx: sc.idx,
+        mode: sc.mode,
+        lastAngle: Math.atan2(p.y - refY, p.x - refX),
+      };
+      if (sc.mode === 'spin') AudioFX.clink();
+    }
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
     const p = getPointerPos(e);
+    if (screwDrag) {
+      const g = getScrewGeometry(screwDrag.idx);
+      const refX = screwDrag.mode === 'spin' ? g.gearX : g.x1;
+      const refY = screwDrag.mode === 'spin' ? g.gearY : g.y1;
+      const curAngle = Math.atan2(p.y - refY, p.x - refX);
+      let delta = curAngle - screwDrag.lastAngle;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      screwDrag.lastAngle = curAngle;
+
+      if (screwDrag.mode === 'spin') {
+        screwDrag.pump.spinAngle += delta;
+        screwDrag.pump.spinVel = delta * 18;
+        screwDrag.pump.pumpBoost = Math.min(2.5, screwDrag.pump.pumpBoost + Math.abs(delta) * 1.6);
+      } else {
+        screwDrag.pump.angleOffset = Math.max(-0.55, Math.min(0.55, screwDrag.pump.angleOffset + delta));
+      }
+      return;
+    }
+
+    if (!dragging) {
+      hoveredScrew = hitTestScrew(p.x, p.y);
+      canvas.style.cursor = hoveredScrew ? (hoveredScrew.mode === 'spin' ? 'pointer' : 'grab') : 'grab';
+      return;
+    }
     dragging.item.x = p.x - dragging.offsetX;
     dragging.item.y = p.y - dragging.offsetY;
     hoveredSlot = findNearestSlot(dragging.item.x, dragging.item.y);
@@ -589,6 +675,11 @@
   });
 
   function releaseDrag() {
+    if (screwDrag) {
+      screwDrag = null;
+      canvas.classList.remove('dragging');
+      return;
+    }
     if (!dragging) return;
     const it = dragging.item;
     const slot = findNearestSlot(it.x, it.y);
@@ -805,15 +896,23 @@
     }
 
     // ---- Rotating Archimedes Screw-Pumps lifting water parcels ----
-    function drawArchimedesScrew(x1, y1, x2, y2, speed = 1.6) {
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const len = Math.hypot(dx, dy);
-      const angle = Math.atan2(dy, dx);
+    function drawArchimedesScrew(idx, baseSpeed = 1.6) {
+      const pump = screwPumps[idx];
+      const g = getScrewGeometry(idx);
+      const isHov = hoveredScrew && hoveredScrew.idx === idx;
+      const activeMode = screwDrag && screwDrag.idx === idx ? screwDrag.mode : isHov ? hoveredScrew.mode : null;
 
       ctx.save();
-      ctx.translate(x1, y1);
-      ctx.rotate(angle);
+      ctx.translate(g.x1, g.y1);
+      ctx.rotate(g.angle);
+
+      // Highlight outline when hovering or aligning
+      if (activeMode === 'align') {
+        ctx.strokeStyle = '#ffe58f';
+        ctx.lineWidth = 5;
+        roundRect(-2, -15, g.len + 4, 30, 8);
+        ctx.stroke();
+      }
 
       // Wooden trough cylinder
       const tGrad = ctx.createLinearGradient(0, -14, 0, 14);
@@ -821,7 +920,7 @@
       tGrad.addColorStop(0.5, '#734520');
       tGrad.addColorStop(1, '#522e12');
       ctx.fillStyle = tGrad;
-      roundRect(0, -13, len, 26, 6);
+      roundRect(0, -13, g.len, 26, 6);
       ctx.fill();
       ctx.strokeStyle = '#3d220d';
       ctx.lineWidth = 1.5;
@@ -829,19 +928,20 @@
 
       // Inner dark channel glass strip
       ctx.fillStyle = 'rgba(20, 62, 84, 0.55)';
-      ctx.fillRect(6, -8, len - 12, 16);
+      ctx.fillRect(6, -8, g.len - 12, 16);
 
       // Clip interior for rotating spiral + lifted water parcels
       ctx.save();
       ctx.beginPath();
-      ctx.rect(6, -9, len - 12, 18);
+      ctx.rect(6, -9, g.len - 12, 18);
       ctx.clip();
 
-      // Rotating helical screw blades
-      const phase = (waterWaveTime * speed * 28) % 22;
+      // Rotating helical screw blades driven by base speed + manual mouse rotation
+      const totalPhase = (waterWaveTime * baseSpeed * 20 + pump.spinAngle * 14) % 22;
+      const bladeOffset = totalPhase < 0 ? totalPhase + 22 : totalPhase;
       ctx.strokeStyle = '#d8a648';
       ctx.lineWidth = 4;
-      for (let sx = -22 + phase; sx < len + 22; sx += 22) {
+      for (let sx = -22 + bladeOffset; sx < g.len + 22; sx += 22) {
         ctx.beginPath();
         ctx.moveTo(sx, -10);
         ctx.quadraticCurveTo(sx + 8, 0, sx + 16, 10);
@@ -849,8 +949,9 @@
       }
 
       // Lifted water parcels traveling up the screw into the channel
-      const parcelPhase = (waterWaveTime * speed * 34) % 44;
-      for (let px = -12 + parcelPhase; px < len + 12; px += 44) {
+      const pRaw = (waterWaveTime * baseSpeed * 24 + pump.spinAngle * 18) % 44;
+      const parcelPhase = pRaw < 0 ? pRaw + 44 : pRaw;
+      for (let px = -12 + parcelPhase; px < g.len + 12; px += 44) {
         const wGrad = ctx.createRadialGradient(px - 2, -2, 1, px, 0, 8);
         wGrad.addColorStop(0, '#aef0ff');
         wGrad.addColorStop(1, '#2296c9');
@@ -863,32 +964,60 @@
 
       // Brass mounting bands
       ctx.fillStyle = '#d49a35';
-      ctx.fillRect(len * 0.25 - 3, -14, 6, 28);
-      ctx.fillRect(len * 0.75 - 3, -14, 6, 28);
+      ctx.fillRect(g.len * 0.25 - 3, -14, 6, 28);
+      ctx.fillRect(g.len * 0.75 - 3, -14, 6, 28);
 
-      // Rotating top gear / crank wheel
+      // Pivot bolt at base
+      ctx.fillStyle = '#f2c96b';
+      ctx.beginPath();
+      ctx.arc(4, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#5c3c0e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Rotating top gear / crank wheel (interactive spin handle)
       ctx.save();
-      ctx.translate(len - 4, 0);
-      ctx.rotate(waterWaveTime * speed * 2.2);
-      ctx.strokeStyle = '#c98e27';
-      ctx.lineWidth = 3;
+      ctx.translate(g.len - 4, 0);
+      if (activeMode === 'spin') {
+        ctx.fillStyle = 'rgba(255, 229, 143, 0.35)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.rotate(waterWaveTime * baseSpeed * 1.4 + pump.spinAngle);
+      ctx.strokeStyle = activeMode === 'spin' ? '#ffd970' : '#c98e27';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(-11, 0);
-      ctx.lineTo(11, 0);
-      ctx.moveTo(0, -11);
-      ctx.lineTo(0, 11);
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(12, 0);
+      ctx.moveTo(0, -12);
+      ctx.lineTo(0, 12);
       ctx.stroke();
       ctx.restore();
 
       ctx.restore();
+
+      // Small contextual label when hovered
+      if (activeMode) {
+        ctx.save();
+        ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(44, 33, 22, 0.85)';
+        const label = activeMode === 'spin' ? 'Drag to spin screw' : 'Drag to adjust angle';
+        const lx = g.x1 + Math.cos(g.angle) * (g.len * 0.5);
+        const ly = g.y1 + Math.sin(g.angle) * (g.len * 0.5) - 24;
+        ctx.fillText(label, lx, ly);
+        ctx.restore();
+      }
     }
 
     // Left lower-to-mid screw-pump & upper-terrace screw-pump
-    drawArchimedesScrew(width * 0.04, lowY + 4, width * 0.16, midY + 12, 1.35);
-    drawArchimedesScrew(width * 0.88, midY + 10, width * 0.96, upperY + 16, 1.6);
+    drawArchimedesScrew(0, 0.9);
+    drawArchimedesScrew(1, 1.1);
 
     // Main stone floor strip
     ctx.fillStyle = '#c29e6c';
@@ -1337,6 +1466,15 @@
     waterDisplay += (disp - waterDisplay) * Math.min(1, dt * 6);
     waterWaveTime += dt;
     waterRipple = Math.max(0, waterRipple - dt * 1.1);
+
+    // Screw-pump coasting physics
+    screwPumps.forEach((p) => {
+      if (!screwDrag || screwDrag.pump !== p) {
+        p.spinAngle += p.spinVel * dt;
+        p.spinVel *= Math.pow(0.18, dt);
+        p.pumpBoost = Math.max(0, p.pumpBoost - dt * 0.8);
+      }
+    });
 
     // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
