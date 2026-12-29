@@ -34,6 +34,10 @@
           </div>
           <strong id="hud-water-pct">0%</strong>
         </div>
+        <div class="hud-stat">
+          <span class="hud-stat-label">Time</span>
+          <strong id="hud-timer">1:30</strong>
+        </div>
         <div id="hud-status-badge" class="status-badge">In Progress</div>
         <div id="goal-strip" class="goal-strip"></div>
       </div>
@@ -135,6 +139,19 @@
           <div class="modal-actions">
             <button id="btn-replay" class="btn btn-ghost">Replay</button>
             <button id="btn-next" class="btn btn-primary">Next Level →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lose / Time's Up Overlay -->
+      <div id="lose-overlay" class="overlay hidden">
+        <div class="modal-card lose-card">
+          <div class="lose-stamp">DRY CISTERN</div>
+          <h3>Time's Up!</h3>
+          <p id="lose-message">The water supply ran dry before the puzzle was solved. Reset and try again!</p>
+          <div class="modal-actions">
+            <button id="btn-retry-lose" class="btn btn-primary">↻ &nbsp;Restart Level</button>
+            <button id="btn-lose-levels" class="btn btn-ghost">Choose Level</button>
           </div>
         </div>
       </div>

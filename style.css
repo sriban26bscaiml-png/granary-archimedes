@@ -618,6 +618,39 @@ html, body {
   margin-bottom: 10px;
 }
 
+.lose-stamp {
+  display: inline-block;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #8f2d2d;
+  border: 2px solid #8f2d2d;
+  background: rgba(184, 62, 62, 0.1);
+  padding: 4px 14px;
+  border-radius: 6px;
+  transform: rotate(2deg);
+  margin-bottom: 10px;
+}
+
+.lose-card h3 {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 24px;
+  margin-bottom: 6px;
+}
+
+.lose-card p {
+  font-size: 14px;
+  color: var(--ink-muted);
+  margin-bottom: 20px;
+}
+
+.status-badge.failed {
+  background: rgba(184, 62, 62, 0.14);
+  color: #8f2d2d;
+  border-color: rgba(184, 62, 62, 0.4);
+}
+
 .win-card h3 {
   font-family: 'Cinzel', Georgia, serif;
   font-size: 24px;

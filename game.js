@@ -223,6 +223,7 @@
   const hudLevelBadge = document.getElementById('hud-level-badge');
   const hudWaterBar = document.getElementById('hud-water-bar');
   const hudWaterPct = document.getElementById('hud-water-pct');
+  const hudTimer = document.getElementById('hud-timer');
   const hudStatusBadge = document.getElementById('hud-status-badge');
   const statusTip = document.getElementById('status-tip');
   const hintToast = document.getElementById('hint-toast');
@@ -236,6 +237,7 @@
   const winMessage = document.getElementById('win-message');
   const winStars = document.getElementById('win-stars');
   const winScore = document.getElementById('win-score');
+  const loseOverlay = document.getElementById('lose-overlay');
 
   // ---- State ----
   let width = 1000;
@@ -247,6 +249,8 @@
   let hintsUsedThisLevel = 0;
   let gameStarted = false;
   let levelWon = false;
+  let levelLost = false;
+  let timeRemaining = 90;
   let winDelayTimer = 0;
 
   let items = []; // active movable + fixed items
@@ -436,6 +440,8 @@
     currentLevelIdx = (idx + LEVELS.length) % LEVELS.length;
     const lvl = LEVELS[currentLevelIdx];
     levelWon = false;
+    levelLost = false;
+    timeRemaining = currentLevelIdx === 0 ? 90 : 120;
     winDelayTimer = 0;
     hintsUsedThisLevel = 0;
     beamAngle = 0;
@@ -447,6 +453,7 @@
     upperCisternCollected = 0;
     hintToast.classList.add('hidden');
     winOverlay.classList.add('hidden');
+    loseOverlay.classList.add('hidden');
 
     items = [];
     // Fixed items on beam
@@ -593,12 +600,15 @@
     hudWaterPct.textContent = `${pct}%`;
 
     // Update completion status pill
-    if (levelWon || allMet) {
+    hudStatusBadge.classList.remove('complete', 'failed');
+    if (levelLost) {
+      hudStatusBadge.textContent = "Time's Up";
+      hudStatusBadge.classList.add('failed');
+    } else if (levelWon || allMet) {
       hudStatusBadge.textContent = 'Complete!';
       hudStatusBadge.classList.add('complete');
     } else {
       hudStatusBadge.textContent = 'In Progress';
-      hudStatusBadge.classList.remove('complete');
     }
 
     goalStrip.innerHTML = results
@@ -1983,8 +1993,22 @@
       ctx.restore();
     });
 
+    // Countdown timer & lose condition
+    if (gameStarted && !levelWon && !levelLost) {
+      timeRemaining = Math.max(0, timeRemaining - dt);
+      const mins = Math.floor(timeRemaining / 60);
+      const secs = Math.floor(timeRemaining % 60);
+      hudTimer.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+      if (timeRemaining <= 0) {
+        levelLost = true;
+        AudioFX.thud(4);
+        updateGoalsUI();
+        loseOverlay.classList.remove('hidden');
+      }
+    }
+
     // Check victory condition
-    if (gameStarted && !levelWon && !dragging) {
+    if (gameStarted && !levelWon && !levelLost && !dragging) {
       const { allMet } = checkGoals();
       if (allMet) {
         winDelayTimer += dt;
@@ -2048,6 +2072,12 @@
 
   document.getElementById('btn-reset').addEventListener('click', () => loadLevel(currentLevelIdx));
   document.getElementById('btn-replay').addEventListener('click', () => loadLevel(currentLevelIdx));
+  document.getElementById('btn-retry-lose').addEventListener('click', () => loadLevel(currentLevelIdx));
+  document.getElementById('btn-lose-levels').addEventListener('click', () => {
+    loseOverlay.classList.add('hidden');
+    renderLevelsGrid();
+    levelsOverlay.classList.remove('hidden');
+  });
   document.getElementById('btn-next').addEventListener('click', () => loadLevel(currentLevelIdx + 1));
 
   document.getElementById('btn-hint').addEventListener('click', () => {
