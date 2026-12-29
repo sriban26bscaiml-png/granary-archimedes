@@ -107,8 +107,9 @@
       goals: {
         balance: true,
         minPlacedOnBeam: 1,
+        upperCisternTarget: 3,
       },
-      tip: 'Tutorial: Drag the water parcel to R1 to balance the beam. Try spinning the screw-pumps too!',
+      tip: 'Tutorial: Balance the beam with the 2 kg Water Parcel AND guide 3 water parcels into the upper cistern!',
     },
     {
       id: 2,
@@ -257,6 +258,7 @@
   // Ambient rebounding water parcels & angled bumper walls
   let streamParcels = [];
   let streamSpawnTimer = 0;
+  let upperCisternCollected = 0;
   function getBumperWalls() {
     const upperY = height * 0.27;
     const midY = height * 0.47;
@@ -403,6 +405,7 @@
     waterRipple = 0;
     particles = [];
     dragging = null;
+    upperCisternCollected = 0;
     hintToast.classList.add('hidden');
     winOverlay.classList.add('hidden');
 
@@ -504,6 +507,16 @@
       const ok = Math.abs(disp - lvl.goals.waterTarget) <= (lvl.goals.waterTol || 0.15);
       results.push({
         label: `Cistern: ${disp.toFixed(1)} / ${lvl.goals.waterTarget} L`,
+        done: ok,
+      });
+      if (!ok) allMet = false;
+    }
+
+    if (typeof lvl.goals.upperCisternTarget === 'number') {
+      const count = Math.min(upperCisternCollected, lvl.goals.upperCisternTarget);
+      const ok = upperCisternCollected >= lvl.goals.upperCisternTarget;
+      results.push({
+        label: `Upper Cistern: ${count} / ${lvl.goals.upperCisternTarget}`,
         done: ok,
       });
       if (!ok) allMet = false;
@@ -813,7 +826,23 @@
       ctx.fillRect(cx + 10 + shim, cy + 7, cw * 0.45, 3);
     }
     drawUpperCistern(width * 0.04, upperY - 38, Math.min(130, width * 0.14), 38);
-    drawUpperCistern(width * 0.78, upperY - 42, Math.min(150, width * 0.16), 42);
+    const ucX = width * 0.78;
+    const ucW = Math.min(150, width * 0.16);
+    drawUpperCistern(ucX, upperY - 42, ucW, 42);
+    const ucTarget = LEVELS[currentLevelIdx].goals.upperCisternTarget;
+    if (typeof ucTarget === 'number') {
+      const ucDone = upperCisternCollected >= ucTarget;
+      ctx.save();
+      ctx.font = '800 10.5px "Cinzel", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = ucDone ? '#2f5a29' : '#8a5912';
+      ctx.fillText(
+        `GOAL ${Math.min(upperCisternCollected, ucTarget)}/${ucTarget}`,
+        ucX + ucW * 0.5,
+        upperY - 50
+      );
+      ctx.restore();
+    }
 
     // ---- Terracotta & Limestone Granary Silos ----
     function drawSilo(sx, baseY, sw, sh) {
@@ -1695,6 +1724,17 @@
 
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
+
+      // Check collection inside the right upper cistern
+      const ucX = width * 0.78;
+      const ucW = Math.min(150, width * 0.16);
+      if (sp.x >= ucX && sp.x <= ucX + ucW && sp.y >= upperY - 44 && sp.y <= upperY + 14) {
+        upperCisternCollected++;
+        spawnSplash(sp.x, upperY - 22, 10);
+        if (gameStarted && !levelWon) updateGoalsUI();
+        streamParcels.splice(i, 1);
+        continue;
+      }
 
       // Vector reflection off angled bumper walls (with restitution + friction)
       for (const b of activeBumpers) {
