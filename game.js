@@ -255,6 +255,22 @@
   let hoveredScrew = null; // { pump, mode }
   const keysDown = new Set();
 
+  // Ambient rebounding water parcels & angled bumper walls
+  let streamParcels = [];
+  let streamSpawnTimer = 0;
+  function getBumperWalls() {
+    const upperY = height * 0.27;
+    const midY = height * 0.47;
+    return [
+      // Upper-left angled deflector redirecting parcels down-right across the upper terrace
+      { x1: width * 0.14, y1: upperY - 4, x2: width * 0.22, y2: upperY + 34 },
+      // Mid-right angled deflector bouncing parcels toward the Archimedes cistern / lower channel
+      { x1: width * 0.72, y1: midY - 22, x2: width * 0.81, y2: midY + 14 },
+      // Lower-left angled rebound wall bouncing parcels into the mid-channel
+      { x1: width * 0.13, y1: midY + 32, x2: width * 0.21, y2: midY - 2 },
+    ];
+  }
+
   // Physics animation state
   let beamAngle = 0;
   let beamVel = 0;
@@ -1020,6 +1036,50 @@
     drawArchimedesScrew(0, 0.9);
     drawArchimedesScrew(1, 1.1);
 
+    // ---- Angled Bumper Walls (redirecting water parcels via indirect rebounds) ----
+    const bumpers = getBumperWalls();
+    bumpers.forEach((b) => {
+      const dx = b.x2 - b.x1;
+      const dy = b.y2 - b.y1;
+      const len = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      ctx.save();
+      ctx.translate(b.x1, b.y1);
+      ctx.rotate(ang);
+      // Stone bumper body
+      ctx.fillStyle = '#c8b493';
+      roundRect(0, -6, len, 12, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#6b4e2b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Burnished brass bounce plate along top edge
+      ctx.strokeStyle = '#e5a93c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(4, -4);
+      ctx.lineTo(len - 4, -4);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // ---- Animated Stream Water Parcels bouncing off angled bumpers ----
+    streamParcels.forEach((sp) => {
+      ctx.save();
+      const g = ctx.createRadialGradient(sp.x - 2, sp.y - 2, 1, sp.x, sp.y, 7);
+      g.addColorStop(0, '#c6f4ff');
+      g.addColorStop(0.55, '#34a9d8');
+      g.addColorStop(1, '#146287');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    });
+
     // Main stone floor strip
     ctx.fillStyle = '#c29e6c';
     ctx.fillRect(0, lowY, width, height - lowY);
@@ -1496,6 +1556,132 @@
       p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+    }
+
+    // Update bouncing stream water parcels from screw-pumps
+    streamSpawnTimer += dt;
+    if (streamSpawnTimer >= 0.9) {
+      streamSpawnTimer = 0;
+      const upperY = height * 0.27;
+      streamParcels.push({
+        x: width * 0.12,
+        y: upperY - 26,
+        vx: 72 + Math.random() * 20,
+        vy: 30,
+        life: 6.5,
+        age: 0,
+      });
+      if (streamParcels.length > 10) streamParcels.shift();
+    }
+    const activeBumpers = getBumperWalls();
+    for (let i = streamParcels.length - 1; i >= 0; i--) {
+      const sp = streamParcels[i];
+      sp.age += dt;
+      if (sp.age >= sp.life || sp.y > height + 20 || sp.x < -20 || sp.x > width + 20) {
+        streamParcels.splice(i, 1);
+        continue;
+      }
+      sp.vy += 170 * dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+
+      // Vector reflection off angled bumper walls (with restitution + friction)
+      for (const b of activeBumpers) {
+        const dx = b.x2 - b.x1;
+        const dy = b.y2 - b.y1;
+        const lenSq = dx * dx + dy * dy;
+        const t = Math.max(0, Math.min(1, ((sp.x - b.x1) * dx + (sp.y - b.y1) * dy) / lenSq));
+        const cx = b.x1 + t * dx;
+        const cy = b.y1 + t * dy;
+        const distX = sp.x - cx;
+        const distY = sp.y - cy;
+        const dist = Math.hypot(distX, distY);
+        const minDist = 12;
+        if (dist < minDist && dist > 0.001) {
+          const nx = distX / dist;
+          const ny = distY / dist;
+          const vn = sp.vx * nx + sp.vy * ny;
+          if (vn < 0) {
+            const tx = -ny;
+            const ty = nx;
+            const vt = sp.vx * tx + sp.vy * ty;
+            const restitution = 0.84;
+            const friction = 0.94;
+            sp.vx = tx * vt * friction - nx * vn * restitution;
+            sp.vy = ty * vt * friction - ny * vn * restitution;
+            sp.x = cx + nx * (minDist + 0.5);
+            sp.y = cy + ny * (minDist + 0.5);
+            spawnSplash(sp.x, sp.y, 4);
+          }
+        }
+      }
+
+      // Collision detection against dynamic rotating Archimedes screw-pumps
+      for (let sIdx = 0; sIdx < screwPumps.length; sIdx++) {
+        const pump = screwPumps[sIdx];
+        const g = getScrewGeometry(sIdx);
+        const sx2 = g.x1 + Math.cos(g.angle) * g.len;
+        const sy2 = g.y1 + Math.sin(g.angle) * g.len;
+        const dx = sx2 - g.x1;
+        const dy = sy2 - g.y1;
+        const lenSq = dx * dx + dy * dy;
+        const t = Math.max(0, Math.min(1, ((sp.x - g.x1) * dx + (sp.y - g.y1) * dy) / lenSq));
+        const cx = g.x1 + t * dx;
+        const cy = g.y1 + t * dy;
+        const distX = sp.x - cx;
+        const distY = sp.y - cy;
+        const dist = Math.hypot(distX, distY);
+        const minDist = 19; // screw trough half-height (13) + parcel radius (6)
+        if (dist < minDist && dist > 0.001) {
+          const nx = distX / dist;
+          const ny = distY / dist;
+          const ax = Math.cos(g.angle);
+          const ay = Math.sin(g.angle);
+          const vn = sp.vx * nx + sp.vy * ny;
+          if (vn < 0) {
+            sp.vx = (sp.vx - 1.72 * vn * nx) * 0.9;
+            sp.vy = (sp.vy - 1.72 * vn * ny) * 0.9;
+          }
+          // Rotating screw imparts tangential thrust along its helical axis
+          const thrust = (pump.spinVel * 26 + 48) * dt;
+          sp.vx += ax * thrust;
+          sp.vy += ay * thrust;
+          sp.x = cx + nx * (minDist + 0.5);
+          sp.y = cy + ny * (minDist + 0.5);
+          spawnSplash(sp.x, sp.y, 2);
+        }
+      }
+    }
+
+    // Water parcel <-> water parcel elastic collision resolution
+    for (let i = 0; i < streamParcels.length; i++) {
+      for (let j = i + 1; j < streamParcels.length; j++) {
+        const a = streamParcels[i];
+        const b = streamParcels[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = 12.5;
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = (minDist - dist) * 0.5;
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+          const dvx = b.vx - a.vx;
+          const dvy = b.vy - a.vy;
+          const relVel = dvx * nx + dvy * ny;
+          if (relVel < 0) {
+            const impulse = -0.9 * relVel;
+            a.vx -= nx * impulse;
+            a.vy -= ny * impulse;
+            b.vx += nx * impulse;
+            b.vy += ny * impulse;
+          }
+        }
+      }
     }
 
     // Update item positions
