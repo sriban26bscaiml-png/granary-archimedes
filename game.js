@@ -1558,22 +1558,38 @@
       p.y += p.vy * dt;
     }
 
-    // Update bouncing stream water parcels from screw-pumps
+    // Update water movement system carrying parcels through the elevator & channels
     streamSpawnTimer += dt;
-    if (streamSpawnTimer >= 0.9) {
+    if (streamSpawnTimer >= 0.85) {
       streamSpawnTimer = 0;
       const upperY = height * 0.27;
-      streamParcels.push({
-        x: width * 0.12,
-        y: upperY - 26,
-        vx: 72 + Math.random() * 20,
-        vy: 30,
-        life: 6.5,
-        age: 0,
-      });
-      if (streamParcels.length > 10) streamParcels.shift();
+      const lowY = layout.trayY - 22;
+      // Alternate spawning from the lower elevator basin and the upper terrace
+      if (streamParcels.length % 2 === 0) {
+        streamParcels.push({
+          x: width * 0.05,
+          y: lowY - 6,
+          vx: 58,
+          vy: -135,
+          life: 8.5,
+          age: 0,
+        });
+      } else {
+        streamParcels.push({
+          x: width * 0.12,
+          y: upperY - 24,
+          vx: 76 + Math.random() * 18,
+          vy: 28,
+          life: 8.5,
+          age: 0,
+        });
+      }
+      if (streamParcels.length > 12) streamParcels.shift();
     }
     const activeBumpers = getBumperWalls();
+    const upperY = height * 0.27;
+    const midY = height * 0.47;
+    const wfX = width * 0.78 + 26;
     for (let i = streamParcels.length - 1; i >= 0; i--) {
       const sp = streamParcels[i];
       sp.age += dt;
@@ -1581,7 +1597,26 @@
         streamParcels.splice(i, 1);
         continue;
       }
+
+      // Gravity baseline
       sp.vy += 170 * dt;
+
+      // Water movement system: channel currents & elevator lift zones
+      if (sp.y >= upperY + 4 && sp.y <= upperY + 26) {
+        // Upper terrace channel flows right toward the waterfall & upper cistern
+        sp.vx += (92 - sp.vx) * Math.min(1, dt * 4);
+        sp.vy += (12 - sp.vy) * Math.min(1, dt * 5);
+      } else if (sp.y >= midY - 2 && sp.y <= midY + 22) {
+        // Middle terrace channel flows left toward the lower screw-pump
+        sp.vx += (-88 - sp.vx) * Math.min(1, dt * 3.5);
+        sp.vy += (10 - sp.vy) * Math.min(1, dt * 5);
+      }
+      // Waterfall chute guides parcels straight down to the middle terrace channel
+      if (sp.x >= wfX - 10 && sp.x <= wfX + 22 && sp.y >= upperY && sp.y <= midY + 14) {
+        sp.vx += ((wfX + 6 - sp.x) * 4 - sp.vx * 2) * dt;
+        sp.vy = Math.min(165, sp.vy + 110 * dt);
+      }
+
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
 
