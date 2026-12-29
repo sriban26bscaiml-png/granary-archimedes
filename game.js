@@ -230,6 +230,7 @@
   const winTitle = document.getElementById('win-title');
   const winMessage = document.getElementById('win-message');
   const winStars = document.getElementById('win-stars');
+  const winScore = document.getElementById('win-score');
 
   // ---- State ----
   let width = 1000;
@@ -1905,6 +1906,7 @@
         if (winDelayTimer > 0.65) {
           levelWon = true;
           const stars = hintsUsedThisLevel === 0 ? 3 : hintsUsedThisLevel === 1 ? 2 : 1;
+          const score = stars * 250 + upperCisternCollected * 50 + (currentLevelIdx + 1) * 100;
           completedStars[currentLevelIdx] = Math.max(completedStars[currentLevelIdx] || 0, stars);
           localStorage.setItem('granary_archimedes_stars', JSON.stringify(completedStars));
           AudioFX.win();
@@ -1914,6 +1916,7 @@
               ? 'You have mastered every scale and cistern in the Grand Granary of Syracuse!'
               : `Splendid! "${LEVELS[currentLevelIdx].title}" is solved.`;
           winStars.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+          winScore.textContent = `${score} pts`;
           winOverlay.classList.remove('hidden');
           renderLevelsGrid();
         }
