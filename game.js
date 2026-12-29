@@ -115,7 +115,7 @@
       id: 2,
       title: 'The Fulcrum Trick',
       mode: 'balance',
-      hint: 'A lighter weight further out exerts more torque! Try the 2 kg Brass at R3 (2 × 3 = 6).',
+      hint: 'Place the 2 kg Water Parcel at R3 (2 × 3 = 6) and steer 4 water parcels past the bumper walls & cogged auger hoppers into the upper cistern.',
       fixed: [
         { slot: 'L1', kind: 'grain', label: 'Grain', mass: 6, volume: 4 },
       ],
@@ -126,8 +126,9 @@
       goals: {
         balance: true,
         minPlacedOnBeam: 1,
+        upperCisternTarget: 4,
       },
-      tip: 'Distance multiplies force. Move lighter weights farther from the fulcrum.',
+      tip: 'Level 2: Complex pathways! Balance the beam AND guide 4 water parcels past the extra bumpers & auger hoppers.',
     },
     {
       id: 3,
@@ -271,9 +272,15 @@
       // Lower-left angled rebound wall bouncing parcels into the mid-channel
       { x1: width * 0.13, y1: midY + 32, x2: width * 0.21, y2: midY - 2 },
     ];
-    // Level 1 uses a single gentle bumper wall to keep the layout simple
+    // Level 1 uses a single gentle bumper wall; Level 2+ introduces all 3 angled deflectors
     if (currentLevelIdx === 0) return [all[0]];
-    if (currentLevelIdx === 1) return [all[0], all[1]];
+    if (currentLevelIdx === 1) {
+      return [
+        ...all,
+        // Extra upper-mid angled deflector for Level 2's more complicated rebound pathway
+        { x1: width * 0.56, y1: upperY + 38, x2: width * 0.65, y2: upperY + 12 },
+      ];
+    }
     return all;
   }
 
@@ -288,7 +295,7 @@
     ];
     // Progressively introduce auger hopper obstacles after Level 1
     if (currentLevelIdx === 0) return [];
-    if (currentLevelIdx === 1) return [all[0]];
+    if (currentLevelIdx === 1) return [all[0], all[1]];
     if (currentLevelIdx === 2) return [all[0], all[1]];
     return all;
   }
