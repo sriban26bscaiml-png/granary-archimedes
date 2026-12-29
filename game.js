@@ -1180,6 +1180,11 @@
     gameStarted = true;
   });
 
+  document.getElementById('btn-start-levels').addEventListener('click', () => {
+    renderLevelsGrid();
+    levelsOverlay.classList.remove('hidden');
+  });
+
   document.getElementById('btn-reset').addEventListener('click', () => loadLevel(currentLevelIdx));
   document.getElementById('btn-replay').addEventListener('click', () => loadLevel(currentLevelIdx));
   document.getElementById('btn-next').addEventListener('click', () => loadLevel(currentLevelIdx + 1));
