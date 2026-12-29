@@ -271,6 +271,17 @@
     ];
   }
 
+  // Cogged auger hoppers acting as obstacles that block incorrect water pathways
+  function getAugerHoppers() {
+    const upperY = height * 0.27;
+    const midY = height * 0.47;
+    return [
+      { x: width * 0.46, y: upperY + 18, r: 22, spinDir: 1 },
+      { x: width * 0.56, y: midY + 12, r: 24, spinDir: -1 },
+      { x: width * 0.27, y: midY + 28, r: 20, spinDir: 1 },
+    ];
+  }
+
   // Physics animation state
   let beamAngle = 0;
   let beamVel = 0;
@@ -1063,6 +1074,63 @@
       ctx.restore();
     });
 
+    // ---- Cogged Auger Hoppers (obstacles blocking incorrect water pathways) ----
+    const hoppers = getAugerHoppers();
+    hoppers.forEach((h) => {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+
+      // Funnel hopper silhouette behind cog
+      ctx.fillStyle = '#6c5842';
+      ctx.beginPath();
+      ctx.moveTo(-h.r * 0.9, -h.r * 1.15);
+      ctx.lineTo(h.r * 0.9, -h.r * 1.15);
+      ctx.lineTo(h.r * 0.52, h.r * 0.2);
+      ctx.lineTo(-h.r * 0.52, h.r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#3b2c1d';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Rotating toothed cogwheel / auger gear
+      ctx.rotate(waterWaveTime * 1.45 * h.spinDir);
+      const teeth = 8;
+      ctx.fillStyle = '#8b5e2a';
+      ctx.strokeStyle = '#3d240b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let t = 0; t < teeth; t++) {
+        const a0 = (t / teeth) * Math.PI * 2;
+        const a1 = a0 + 0.18;
+        const a2 = a0 + 0.42;
+        const a3 = a0 + 0.6;
+        const rIn = h.r * 0.72;
+        const rOut = h.r * 1.05;
+        if (t === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
+        ctx.lineTo(Math.cos(a2) * rOut, Math.sin(a2) * rOut);
+        ctx.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Center bronze hub & axle
+      ctx.fillStyle = '#d49a35';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3b2814';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    });
+
     // ---- Animated Stream Water Parcels bouncing off angled bumpers ----
     streamParcels.forEach((sp) => {
       ctx.save();
@@ -1684,6 +1752,31 @@
           sp.x = cx + nx * (minDist + 0.5);
           sp.y = cy + ny * (minDist + 0.5);
           spawnSplash(sp.x, sp.y, 2);
+        }
+      }
+
+      // Collision detection against cogged auger hopper obstacles
+      const hoppers = getAugerHoppers();
+      for (const h of hoppers) {
+        const dx = sp.x - h.x;
+        const dy = sp.y - h.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = h.r + 6;
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const vn = sp.vx * nx + sp.vy * ny;
+          if (vn < 0) {
+            sp.vx = (sp.vx - 1.85 * vn * nx) * 0.92;
+            sp.vy = (sp.vy - 1.85 * vn * ny) * 0.92;
+          }
+          // Tangential kick from spinning cog teeth
+          const kick = 55 * h.spinDir * dt;
+          sp.vx += -ny * kick;
+          sp.vy += nx * kick;
+          sp.x = h.x + nx * (minDist + 0.6);
+          sp.y = h.y + ny * (minDist + 0.6);
+          spawnSplash(sp.x, sp.y, 3);
         }
       }
     }
