@@ -284,14 +284,41 @@
     return all;
   }
 
-  // Cogged auger hoppers acting as obstacles that block incorrect water pathways
+  // Cogged auger hoppers acting as moving obstacles that block incorrect water pathways
   function getAugerHoppers() {
     const upperY = height * 0.27;
     const midY = height * 0.47;
     const all = [
-      { x: width * 0.46, y: upperY + 18, r: 22, spinDir: 1 },
-      { x: width * 0.56, y: midY + 12, r: 24, spinDir: -1 },
-      { x: width * 0.27, y: midY + 28, r: 20, spinDir: 1 },
+      {
+        x: width * 0.46 + Math.sin(waterWaveTime * 1.15) * 44,
+        y: upperY + 18,
+        railX1: width * 0.46 - 44,
+        railY1: upperY + 18,
+        railX2: width * 0.46 + 44,
+        railY2: upperY + 18,
+        r: 22,
+        spinDir: 1,
+      },
+      {
+        x: width * 0.56,
+        y: midY + 12 + Math.sin(waterWaveTime * 1.4 + 1.2) * 28,
+        railX1: width * 0.56,
+        railY1: midY + 12 - 28,
+        railX2: width * 0.56,
+        railY2: midY + 12 + 28,
+        r: 24,
+        spinDir: -1,
+      },
+      {
+        x: width * 0.27 + Math.cos(waterWaveTime * 1.05 + 0.6) * 34,
+        y: midY + 28,
+        railX1: width * 0.27 - 34,
+        railY1: midY + 28,
+        railX2: width * 0.27 + 34,
+        railY2: midY + 28,
+        r: 20,
+        spinDir: 1,
+      },
     ];
     // Progressively introduce auger hopper obstacles after Level 1
     if (currentLevelIdx === 0) return [];
@@ -1119,9 +1146,21 @@
       ctx.restore();
     });
 
-    // ---- Cogged Auger Hoppers (obstacles blocking incorrect water pathways) ----
+    // ---- Moving Cogged Auger Hoppers (obstacles blocking incorrect water pathways) ----
     const hoppers = getAugerHoppers();
     hoppers.forEach((h) => {
+      // Draw subtle guide rail showing the hopper's automatic patrol path
+      ctx.save();
+      ctx.strokeStyle = 'rgba(139, 94, 42, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(h.railX1, h.railY1);
+      ctx.lineTo(h.railX2, h.railY2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
       ctx.save();
       ctx.translate(h.x, h.y);
 
