@@ -97,19 +97,18 @@
       id: 1,
       title: 'First Balance',
       mode: 'balance',
-      hint: 'Place the 4 kg Brass Weight on the right side at distance 2 (torque = 4 × 2 = 8).',
+      hint: 'Drag the 2 kg Water Parcel onto R1 (right side, d=1) to match the 2 kg Grain Sack at L1.',
       fixed: [
-        { slot: 'L2', kind: 'grain', label: 'Grain', mass: 4, volume: 3 },
+        { slot: 'L1', kind: 'grain', label: 'Grain', mass: 2, volume: 2 },
       ],
       items: [
-        { id: 'l1-a', kind: 'water', label: 'Water', mass: 4, volume: 4 },
-        { id: 'l1-b', kind: 'water', label: 'Water', mass: 2, volume: 2 },
+        { id: 'l1-a', kind: 'water', label: 'Water', mass: 2, volume: 2 },
       ],
       goals: {
         balance: true,
         minPlacedOnBeam: 1,
       },
-      tip: 'Match left and right torque (τ = mass × distance) to level the beam.',
+      tip: 'Tutorial: Drag the water parcel to R1 to balance the beam. Try spinning the screw-pumps too!',
     },
     {
       id: 2,
@@ -261,7 +260,7 @@
   function getBumperWalls() {
     const upperY = height * 0.27;
     const midY = height * 0.47;
-    return [
+    const all = [
       // Upper-left angled deflector redirecting parcels down-right across the upper terrace
       { x1: width * 0.14, y1: upperY - 4, x2: width * 0.22, y2: upperY + 34 },
       // Mid-right angled deflector bouncing parcels toward the Archimedes cistern / lower channel
@@ -269,17 +268,26 @@
       // Lower-left angled rebound wall bouncing parcels into the mid-channel
       { x1: width * 0.13, y1: midY + 32, x2: width * 0.21, y2: midY - 2 },
     ];
+    // Level 1 uses a single gentle bumper wall to keep the layout simple
+    if (currentLevelIdx === 0) return [all[0]];
+    if (currentLevelIdx === 1) return [all[0], all[1]];
+    return all;
   }
 
   // Cogged auger hoppers acting as obstacles that block incorrect water pathways
   function getAugerHoppers() {
     const upperY = height * 0.27;
     const midY = height * 0.47;
-    return [
+    const all = [
       { x: width * 0.46, y: upperY + 18, r: 22, spinDir: 1 },
       { x: width * 0.56, y: midY + 12, r: 24, spinDir: -1 },
       { x: width * 0.27, y: midY + 28, r: 20, spinDir: 1 },
     ];
+    // Progressively introduce auger hopper obstacles after Level 1
+    if (currentLevelIdx === 0) return [];
+    if (currentLevelIdx === 1) return [all[0]];
+    if (currentLevelIdx === 2) return [all[0], all[1]];
+    return all;
   }
 
   // Physics animation state
