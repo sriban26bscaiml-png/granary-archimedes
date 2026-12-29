@@ -253,6 +253,7 @@
   ];
   let screwDrag = null; // { pump, mode: 'spin' | 'align', lastAngle }
   let hoveredScrew = null; // { pump, mode }
+  const keysDown = new Set();
 
   // Physics animation state
   let beamAngle = 0;
@@ -1467,11 +1468,19 @@
     waterWaveTime += dt;
     waterRipple = Math.max(0, waterRipple - dt * 1.1);
 
-    // Screw-pump coasting physics
+    // Screw-pump keyboard + coasting physics
+    const spinAccel = 14;
+    if (gameStarted) {
+      if (keysDown.has('a') || keysDown.has('arrowleft')) screwPumps[0].spinVel -= spinAccel * dt;
+      if (keysDown.has('d') || keysDown.has('arrowright')) screwPumps[0].spinVel += spinAccel * dt;
+      if (keysDown.has('j') || keysDown.has('arrowdown')) screwPumps[1].spinVel -= spinAccel * dt;
+      if (keysDown.has('l') || keysDown.has('arrowup')) screwPumps[1].spinVel += spinAccel * dt;
+    }
     screwPumps.forEach((p) => {
       if (!screwDrag || screwDrag.pump !== p) {
+        p.spinVel = Math.max(-10, Math.min(10, p.spinVel));
         p.spinAngle += p.spinVel * dt;
-        p.spinVel *= Math.pow(0.18, dt);
+        p.spinVel *= Math.pow(0.22, dt);
         p.pumpBoost = Math.max(0, p.pumpBoost - dt * 0.8);
       }
     });
@@ -1615,9 +1624,15 @@
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'r' || e.key === 'R') {
+    const k = e.key.toLowerCase();
+    keysDown.add(k);
+    if (k === 'r') {
       if (gameStarted) loadLevel(currentLevelIdx);
     }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keysDown.delete(e.key.toLowerCase());
   });
 
   window.addEventListener('resize', () => {
