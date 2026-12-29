@@ -87,6 +87,26 @@
         osc.stop(st + 0.58);
       });
     },
+    lastBounceAt: 0,
+    bounce(pitchMult = 1) {
+      const now = performance.now();
+      if (now - this.lastBounceAt < 90) return;
+      this.lastBounceAt = now;
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const base = (520 + Math.random() * 160) * pitchMult;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.35, t + 0.09);
+      gain.gain.setValueAtTime(0.06, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    },
   };
 
   // ---- Level Definitions ----
@@ -269,6 +289,14 @@
   let streamParcels = [];
   let streamSpawnTimer = 0;
   let upperCisternCollected = 0;
+  let rippleRings = [];
+  let bumperFlashes = [0, 0, 0, 0];
+
+  function triggerReboundFX(x, y, color = '#7ee8ff', pitch = 1) {
+    spawnSplash(x, y, 7);
+    rippleRings.push({ x, y, r: 6, maxR: 28, age: 0, life: 0.42, color });
+    AudioFX.bounce(pitch);
+  }
   function getBumperWalls() {
     const upperY = height * 0.27;
     const midY = height * 0.47;
@@ -1170,24 +1198,29 @@
 
     // ---- Angled Bumper Walls (redirecting water parcels via indirect rebounds) ----
     const bumpers = getBumperWalls();
-    bumpers.forEach((b) => {
+    bumpers.forEach((b, bIdx) => {
       const dx = b.x2 - b.x1;
       const dy = b.y2 - b.y1;
       const len = Math.hypot(dx, dy);
       const ang = Math.atan2(dy, dx);
+      const flash = bumperFlashes[bIdx] || 0;
       ctx.save();
       ctx.translate(b.x1, b.y1);
       ctx.rotate(ang);
+      if (flash > 0.02) {
+        ctx.shadowColor = '#ffe58f';
+        ctx.shadowBlur = 14 * flash;
+      }
       // Stone bumper body
-      ctx.fillStyle = '#c8b493';
+      ctx.fillStyle = flash > 0.05 ? '#dfd0b4' : '#c8b493';
       roundRect(0, -6, len, 12, 4);
       ctx.fill();
-      ctx.strokeStyle = '#6b4e2b';
+      ctx.strokeStyle = flash > 0.05 ? '#f5b942' : '#6b4e2b';
       ctx.lineWidth = 2;
       ctx.stroke();
       // Burnished brass bounce plate along top edge
-      ctx.strokeStyle = '#e5a93c';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = flash > 0.05 ? '#fff3b8' : '#e5a93c';
+      ctx.lineWidth = flash > 0.05 ? 4 : 3;
       ctx.beginPath();
       ctx.moveTo(4, -4);
       ctx.lineTo(len - 4, -4);
@@ -1833,7 +1866,8 @@
       }
 
       // Vector reflection off angled bumper walls (with restitution + friction)
-      for (const b of activeBumpers) {
+      for (let bIdx = 0; bIdx < activeBumpers.length; bIdx++) {
+        const b = activeBumpers[bIdx];
         const dx = b.x2 - b.x1;
         const dy = b.y2 - b.y1;
         const lenSq = dx * dx + dy * dy;
@@ -1858,7 +1892,8 @@
             sp.vy = ty * vt * friction - ny * vn * restitution;
             sp.x = cx + nx * (minDist + 0.5);
             sp.y = cy + ny * (minDist + 0.5);
-            spawnSplash(sp.x, sp.y, 4);
+            bumperFlashes[bIdx] = 1;
+            triggerReboundFX(sp.x, sp.y, '#ffe58f', 1.1);
           }
         }
       }
@@ -1981,6 +2016,20 @@
     // Draw dragging item on top
     if (dragging) drawItem(dragging.item);
 
+    // Decay bumper wall flashes & update expanding ripple rings
+    for (let i = 0; i < bumperFlashes.length; i++) {
+      bumperFlashes[i] = Math.max(0, bumperFlashes[i] - dt * 3.5);
+    }
+    for (let i = rippleRings.length - 1; i >= 0; i--) {
+      const rr = rippleRings[i];
+      rr.age += dt;
+      if (rr.age >= rr.life) {
+        rippleRings.splice(i, 1);
+      } else {
+        rr.r = 6 + (rr.age / rr.life) * (rr.maxR - 6);
+      }
+    }
+
     // Draw particles
     particles.forEach((p) => {
       const a = 1 - p.age / p.life;
@@ -1990,6 +2039,19 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    });
+
+    // Draw expanding rebound ripple rings
+    rippleRings.forEach((rr) => {
+      const a = 1 - rr.age / rr.life;
+      ctx.save();
+      ctx.globalAlpha = a * 0.75;
+      ctx.strokeStyle = rr.color;
+      ctx.lineWidth = 2.5 * a;
+      ctx.beginPath();
+      ctx.arc(rr.x, rr.y, rr.r, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     });
 
