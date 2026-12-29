@@ -1,0 +1,1224 @@
+/* Granary Archimedes — HTML5 Canvas Logic Puzzle Game */
+(() => {
+  'use strict';
+
+  // ---- Audio (procedural Web Audio foley) ----
+  const AudioFX = {
+    ctx: null,
+    enabled: true,
+    ensure() {
+      if (!this.enabled) return null;
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        this.ctx = new AC();
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      return this.ctx;
+    },
+    thud(heavy = 1) {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(125 - Math.min(40, heavy * 6), t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    },
+    clink() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      [880, 1320].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t + i * 0.015);
+        gain.gain.setValueAtTime(0.08, t + i * 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22 + i * 0.04);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t + i * 0.015);
+        osc.stop(t + 0.28 + i * 0.04);
+      });
+    },
+    splash() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const bufSize = Math.floor(ctx.sampleRate * 0.26);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.35));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(650, t);
+      filter.frequency.exponentialRampToValueAtTime(1600, t + 0.18);
+      filter.Q.value = 1.4;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      noise.connect(filter).connect(gain).connect(ctx.destination);
+      noise.start(t);
+    },
+    win() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      [392, 493.88, 587.33, 783.99].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        const st = t + i * 0.09;
+        osc.frequency.setValueAtTime(freq, st);
+        gain.gain.setValueAtTime(0.11, st);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + 0.55);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(st);
+        osc.stop(st + 0.58);
+      });
+    },
+  };
+
+  // ---- Level Definitions ----
+  // Kinds: 'grain' (sack), 'brass' (weight), 'marble' (block), 'cedar' (crate, floats), 'amphora' (clay jar)
+  // For buoyancy: item floats if mass < volume (density < 1), otherwise sinks.
+  const LEVELS = [
+    {
+      id: 1,
+      title: 'First Balance',
+      mode: 'balance',
+      hint: 'Place the 4 kg Brass Weight on the right side at distance 2 (torque = 4 × 2 = 8).',
+      fixed: [
+        { slot: 'L2', kind: 'grain', label: 'Grain', mass: 4, volume: 3 },
+      ],
+      items: [
+        { id: 'l1-a', kind: 'brass', label: 'Brass', mass: 4, volume: 1 },
+        { id: 'l1-b', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
+      ],
+      goals: {
+        balance: true,
+        minPlacedOnBeam: 1,
+      },
+      tip: 'Match left and right torque (τ = mass × distance) to level the beam.',
+    },
+    {
+      id: 2,
+      title: 'The Fulcrum Trick',
+      mode: 'balance',
+      hint: 'A lighter weight further out exerts more torque! Try the 2 kg Brass at R3 (2 × 3 = 6).',
+      fixed: [
+        { slot: 'L1', kind: 'grain', label: 'Grain', mass: 6, volume: 4 },
+      ],
+      items: [
+        { id: 'l2-a', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
+        { id: 'l2-b', kind: 'brass', label: 'Brass', mass: 1, volume: 1 },
+      ],
+      goals: {
+        balance: true,
+        minPlacedOnBeam: 1,
+      },
+      tip: 'Distance multiplies force. Move lighter weights farther from the fulcrum.',
+    },
+    {
+      id: 3,
+      title: 'Eureka! Displacement',
+      mode: 'cistern',
+      hint: 'Drop items into the water cistern so displaced volume equals 5 L. Remember: floating wood displaces less than its full volume!',
+      fixed: [],
+      items: [
+        { id: 'l3-a', kind: 'marble', label: 'Marble', mass: 5, volume: 2 },
+        { id: 'l3-b', kind: 'amphora', label: 'Amphora', mass: 4, volume: 3 },
+        { id: 'l3-c', kind: 'cedar', label: 'Cedar', mass: 1, volume: 3 },
+        { id: 'l3-d', kind: 'brass', label: 'Brass', mass: 3, volume: 1 },
+      ],
+      goals: {
+        waterTarget: 5,
+        waterTol: 0.15,
+      },
+      tip: 'Sinking items displace their full Volume (V). Floating items displace only their Mass (m).',
+    },
+    {
+      id: 4,
+      title: 'Twin Scales of Syracuse',
+      mode: 'balance',
+      hint: 'Place the 3 kg Brass at R2 (τ = 6) and the 2 kg Grain at R3 (τ = 6) to balance 12 on the left — or use both sides!',
+      fixed: [
+        { slot: 'L3', kind: 'grain', label: 'Grain', mass: 4, volume: 3 },
+      ],
+      items: [
+        { id: 'l4-a', kind: 'brass', label: 'Brass', mass: 3, volume: 1 },
+        { id: 'l4-b', kind: 'grain', label: 'Grain', mass: 2, volume: 2 },
+        { id: 'l4-c', kind: 'brass', label: 'Brass', mass: 1, volume: 1 },
+      ],
+      goals: {
+        balance: true,
+        minPlacedOnBeam: 2,
+      },
+      tip: 'Use at least 2 movable items to equalize the total torque on both sides.',
+    },
+    {
+      id: 5,
+      title: 'Grain & Cistern',
+      mode: 'both',
+      hint: 'Balance 6 kg at L1 (τ = 6) using the 2 kg Brass at R3, and drop the 3 L Amphora + 3 L Marble? Wait: check the cistern target of 6 L!',
+      fixed: [
+        { slot: 'L1', kind: 'grain', label: 'Grain', mass: 6, volume: 4 },
+      ],
+      items: [
+        { id: 'l5-a', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
+        { id: 'l5-b', kind: 'amphora', label: 'Amphora', mass: 4, volume: 3 },
+        { id: 'l5-c', kind: 'marble', label: 'Marble', mass: 5, volume: 3 },
+        { id: 'l5-d', kind: 'cedar', label: 'Cedar', mass: 1, volume: 4 },
+      ],
+      goals: {
+        balance: true,
+        waterTarget: 6,
+        waterTol: 0.15,
+        minPlacedOnBeam: 1,
+      },
+      tip: 'Solve both challenges together: level the beam AND hit the 6 L water mark.',
+    },
+    {
+      id: 6,
+      title: 'Grand Archimedes Granary',
+      mode: 'both',
+      hint: 'Balance the 5 kg Grain at L2 (τ = 10) using 2 kg Brass at R2 (4) and 3 kg Marble at R2? No, one per slot! Try 2 kg at R2 (4) + 2 kg at R3 (6) = 10, then sink Marble + Amphora + Brass for 7 L!',
+      fixed: [
+        { slot: 'L2', kind: 'grain', label: 'Grain', mass: 5, volume: 4 },
+      ],
+      items: [
+        { id: 'l6-a', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
+        { id: 'l6-b', kind: 'grain', label: 'Grain', mass: 2, volume: 2 },
+        { id: 'l6-c', kind: 'marble', label: 'Marble', mass: 6, volume: 3 },
+        { id: 'l6-d', kind: 'amphora', label: 'Amphora', mass: 5, volume: 3 },
+        { id: 'l6-e', kind: 'brass', label: 'Brass', mass: 4, volume: 1 },
+        { id: 'l6-f', kind: 'cedar', label: 'Cedar', mass: 1, volume: 3 },
+      ],
+      goals: {
+        balance: true,
+        waterTarget: 7,
+        waterTol: 0.15,
+        minPlacedOnBeam: 2,
+      },
+      tip: 'The final test: balance torque τ = 10 on the right AND displace exactly 7 L in the cistern.',
+    },
+  ];
+
+  // ---- DOM References ----
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const levelSubtitle = document.getElementById('level-subtitle');
+  const goalStrip = document.getElementById('goal-strip');
+  const statusTip = document.getElementById('status-tip');
+  const hintToast = document.getElementById('hint-toast');
+  const hintText = document.getElementById('hint-text');
+
+  const startOverlay = document.getElementById('start-overlay');
+  const levelsOverlay = document.getElementById('levels-overlay');
+  const levelsGrid = document.getElementById('levels-grid');
+  const winOverlay = document.getElementById('win-overlay');
+  const winTitle = document.getElementById('win-title');
+  const winMessage = document.getElementById('win-message');
+  const winStars = document.getElementById('win-stars');
+
+  // ---- State ----
+  let width = 1000;
+  let height = 600;
+  let dpr = 1;
+
+  let currentLevelIdx = 0;
+  let completedStars = JSON.parse(localStorage.getItem('granary_archimedes_stars') || '{}');
+  let hintsUsedThisLevel = 0;
+  let gameStarted = false;
+  let levelWon = false;
+  let winDelayTimer = 0;
+
+  let items = []; // active movable + fixed items
+  let dragging = null; // { item, offsetX, offsetY }
+
+  // Physics animation state
+  let beamAngle = 0;
+  let beamVel = 0;
+  let waterDisplay = 0; // liters displayed
+  let waterWaveTime = 0;
+  let waterRipple = 0;
+  let particles = [];
+  let hoveredSlot = null;
+  let hoveredCistern = false;
+
+  // Layout geometry computed on resize
+  let layout = {};
+
+  const SLOTS = [
+    { id: 'L3', side: -1, dist: 3 },
+    { id: 'L2', side: -1, dist: 2 },
+    { id: 'L1', side: -1, dist: 1 },
+    { id: 'R1', side: 1, dist: 1 },
+    { id: 'R2', side: 1, dist: 2 },
+    { id: 'R3', side: 1, dist: 3 },
+  ];
+
+  // ---- Resize & Layout ----
+  function computeLayout() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    width = Math.max(320, rect.width);
+    height = Math.max(320, rect.height);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const lvl = LEVELS[currentLevelIdx];
+    const hasCistern = lvl.mode === 'cistern' || lvl.mode === 'both';
+    const hasBeam = lvl.mode === 'balance' || lvl.mode === 'both';
+
+    const trayH = Math.min(118, Math.max(92, height * 0.2));
+    const trayY = height - trayH - 12;
+    const playH = trayY - 18;
+
+    const beamCenterX = hasCistern ? width * 0.37 : width * 0.5;
+    const beamWidth = hasCistern ? Math.min(470, width * 0.58) : Math.min(580, width * 0.78);
+    const fulcrumY = playH * 0.62 + 12;
+    const step = (beamWidth * 0.44) / 3;
+
+    const cisternW = hasBeam ? Math.min(200, width * 0.22) : Math.min(260, width * 0.46);
+    const cisternH = Math.min(290, playH * 0.72);
+    const cisternX = hasBeam ? Math.max(width * 0.74, beamCenterX + beamWidth * 0.5 + 36) : width * 0.5 - cisternW * 0.5;
+    const cisternY = playH * 0.5 - cisternH * 0.42 + 12;
+
+    layout = {
+      hasBeam,
+      hasCistern,
+      beamCenterX,
+      beamWidth,
+      fulcrumY,
+      step,
+      cisternX: Math.min(width - cisternW - 28, cisternX),
+      cisternY,
+      cisternW,
+      cisternH,
+      maxLiters: 10,
+      baseWaterL: 2.5,
+      trayX: Math.max(20, width * 0.06),
+      trayY,
+      trayW: width - Math.max(40, width * 0.12),
+      trayH,
+    };
+  }
+
+  function getSlotWorldPos(slotId, angle = beamAngle) {
+    const s = SLOTS.find((x) => x.id === slotId);
+    const localX = s.side * s.dist * layout.step;
+    const localY = -12;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return {
+      x: layout.beamCenterX + localX * cos - localY * sin,
+      y: layout.fulcrumY - 26 + localX * sin + localY * cos,
+    };
+  }
+
+  function getTrayPositions() {
+    const trayItems = items.filter((it) => !it.fixed && it.location === 'tray');
+    const gap = 14;
+    const itemW = 74;
+    const totalW = trayItems.length * itemW + Math.max(0, trayItems.length - 1) * gap;
+    let startX = layout.trayX + (layout.trayW - totalW) * 0.5;
+    const y = layout.trayY + layout.trayH * 0.5 + 6;
+    trayItems.forEach((it) => {
+      it.homeX = startX + itemW * 0.5;
+      it.homeY = y;
+      if (!dragging || dragging.item !== it) {
+        it.x += (it.homeX - it.x) * 0.25;
+        it.y += (it.homeY - it.y) * 0.25;
+      }
+      startX += itemW + gap;
+    });
+  }
+
+  // ---- Level Loading ----
+  function loadLevel(idx) {
+    currentLevelIdx = (idx + LEVELS.length) % LEVELS.length;
+    const lvl = LEVELS[currentLevelIdx];
+    levelWon = false;
+    winDelayTimer = 0;
+    hintsUsedThisLevel = 0;
+    beamAngle = 0;
+    beamVel = 0;
+    waterDisplay = 0;
+    waterRipple = 0;
+    particles = [];
+    dragging = null;
+    hintToast.classList.add('hidden');
+    winOverlay.classList.add('hidden');
+
+    items = [];
+    // Fixed items on beam
+    lvl.fixed.forEach((f, i) => {
+      items.push({
+        id: `fixed-${i}`,
+        kind: f.kind,
+        label: f.label,
+        mass: f.mass,
+        volume: f.volume,
+        fixed: true,
+        location: 'beam',
+        slot: f.slot,
+        x: 0,
+        y: 0,
+        homeX: 0,
+        homeY: 0,
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    });
+
+    // Movable items
+    lvl.items.forEach((it, i) => {
+      items.push({
+        ...it,
+        fixed: false,
+        location: 'tray',
+        slot: null,
+        x: width * 0.5 + (i - lvl.items.length / 2) * 80,
+        y: height - 80,
+        homeX: 0,
+        homeY: 0,
+        cisternIndex: 0,
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    });
+
+    computeLayout();
+    getTrayPositions();
+    items.forEach((it) => {
+      if (it.location === 'tray') {
+        it.x = it.homeX;
+        it.y = it.homeY;
+      }
+    });
+
+    levelSubtitle.textContent = `Level ${lvl.id} — ${lvl.title}`;
+    statusTip.textContent = lvl.tip;
+    updateGoalsUI();
+  }
+
+  // ---- Physics Calculations ----
+  function computeTorques() {
+    let left = 0;
+    let right = 0;
+    let placedMovable = 0;
+    items.forEach((it) => {
+      if (it.location === 'beam' && it.slot) {
+        const s = SLOTS.find((x) => x.id === it.slot);
+        if (s.side < 0) left += it.mass * s.dist;
+        else right += it.mass * s.dist;
+        if (!it.fixed) placedMovable++;
+      }
+    });
+    return { left, right, diff: right - left, placedMovable };
+  }
+
+  function computeDisplacement() {
+    let total = 0;
+    items.forEach((it) => {
+      if (it.location === 'cistern') {
+        // Archimedes' principle: floating objects displace water equal to their mass (since water density = 1 kg/L);
+        // sinking objects displace their full volume.
+        total += Math.min(it.mass, it.volume);
+      }
+    });
+    return total;
+  }
+
+  function checkGoals() {
+    const lvl = LEVELS[currentLevelIdx];
+    const t = computeTorques();
+    const disp = computeDisplacement();
+    const results = [];
+    let allMet = true;
+
+    if (lvl.goals.balance) {
+      const balanced = Math.abs(t.diff) < 0.01 && t.placedMovable >= (lvl.goals.minPlacedOnBeam || 0);
+      results.push({
+        label: `Scale: L ${t.left} vs R ${t.right}`,
+        done: balanced,
+      });
+      if (!balanced) allMet = false;
+    }
+
+    if (typeof lvl.goals.waterTarget === 'number') {
+      const ok = Math.abs(disp - lvl.goals.waterTarget) <= (lvl.goals.waterTol || 0.15);
+      results.push({
+        label: `Cistern: ${disp.toFixed(1)} / ${lvl.goals.waterTarget} L`,
+        done: ok,
+      });
+      if (!ok) allMet = false;
+    }
+
+    return { results, allMet };
+  }
+
+  function updateGoalsUI() {
+    const { results } = checkGoals();
+    goalStrip.innerHTML = results
+      .map(
+        (r) =>
+          `<div class="goal-pill ${r.done ? 'done' : ''}"><span class="dot"></span><span>${r.label}</span></div>`
+      )
+      .join('');
+  }
+
+  // ---- Particles ----
+  function spawnDust(x, y, color = '#e9c46a', count = 10) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * 65;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 20,
+        r: 2 + Math.random() * 3,
+        life: 0.45 + Math.random() * 0.25,
+        age: 0,
+        color,
+        gravity: 90,
+      });
+    }
+  }
+
+  function spawnSplash(x, y, count = 16) {
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: x + (Math.random() - 0.5) * 32,
+        y,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -90 - Math.random() * 120,
+        r: 2.5 + Math.random() * 3.5,
+        life: 0.55 + Math.random() * 0.3,
+        age: 0,
+        color: i % 3 === 0 ? '#d8f4ff' : '#4db3d6',
+        gravity: 360,
+      });
+    }
+  }
+
+  // ---- Input Handling ----
+  function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+  }
+
+  function hitTestItem(px, py) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (it.fixed) continue;
+      if (Math.hypot(px - it.x, py - it.y) <= 34) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  function findNearestSlot(px, py) {
+    if (!layout.hasBeam) return null;
+    let best = null;
+    let bestDist = 52;
+    SLOTS.forEach((s) => {
+      const occupied = items.some((it) => it.location === 'beam' && it.slot === s.id && (!dragging || it !== dragging.item));
+      if (occupied) return;
+      const p = getSlotWorldPos(s.id);
+      const d = Math.hypot(px - p.x, py - p.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s.id;
+      }
+    });
+    return best;
+  }
+
+  function isInsideCistern(px, py) {
+    if (!layout.hasCistern) return false;
+    return (
+      px >= layout.cisternX - 10 &&
+      px <= layout.cisternX + layout.cisternW + 10 &&
+      py >= layout.cisternY - 24 &&
+      py <= layout.cisternY + layout.cisternH + 10
+    );
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!gameStarted || levelWon) return;
+    const p = getPointerPos(e);
+    const it = hitTestItem(p.x, p.y);
+    if (!it) return;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+    dragging = {
+      item: it,
+      offsetX: p.x - it.x,
+      offsetY: p.y - it.y,
+    };
+    it.prevLocation = it.location;
+    it.prevSlot = it.slot;
+    it.location = 'drag';
+    it.slot = null;
+    updateGoalsUI();
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const p = getPointerPos(e);
+    dragging.item.x = p.x - dragging.offsetX;
+    dragging.item.y = p.y - dragging.offsetY;
+    hoveredSlot = findNearestSlot(dragging.item.x, dragging.item.y);
+    hoveredCistern = !hoveredSlot && isInsideCistern(dragging.item.x, dragging.item.y);
+  });
+
+  function releaseDrag() {
+    if (!dragging) return;
+    const it = dragging.item;
+    const slot = findNearestSlot(it.x, it.y);
+    if (slot) {
+      it.location = 'beam';
+      it.slot = slot;
+      const pos = getSlotWorldPos(slot);
+      it.x = pos.x;
+      it.y = pos.y;
+      if (it.kind === 'brass') AudioFX.clink();
+      else AudioFX.thud(it.mass);
+      spawnDust(pos.x, pos.y + 12, it.kind === 'grain' ? '#f1c967' : '#d6c3a5', 10);
+    } else if (isInsideCistern(it.x, it.y)) {
+      it.location = 'cistern';
+      const inWater = items.filter((x) => x.location === 'cistern');
+      it.cisternIndex = inWater.length - 1;
+      waterRipple = Math.min(1.6, waterRipple + 0.9);
+      AudioFX.splash();
+      const wl = layout.baseWaterL + computeDisplacement();
+      const waterY = layout.cisternY + layout.cisternH - (wl / layout.maxLiters) * (layout.cisternH - 18);
+      spawnSplash(it.x, Math.max(layout.cisternY + 20, waterY), 18);
+    } else {
+      it.location = 'tray';
+      it.slot = null;
+    }
+
+    dragging = null;
+    hoveredSlot = null;
+    hoveredCistern = false;
+    canvas.classList.remove('dragging');
+    updateGoalsUI();
+  }
+
+  canvas.addEventListener('pointerup', releaseDrag);
+  canvas.addEventListener('pointercancel', releaseDrag);
+
+  // ---- Drawing Helpers ----
+  function drawBackground() {
+    // Warm sunlit sky / granary wall gradient
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#f5e6c8');
+    grad.addColorStop(0.62, '#e8d0a4');
+    grad.addColorStop(1, '#d1b07b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle limestone arches in background
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.28)';
+    const archW = 140;
+    const count = Math.ceil(width / (archW + 40)) + 1;
+    for (let i = 0; i < count; i++) {
+      const ax = i * (archW + 40) - 20;
+      const ay = height * 0.14;
+      ctx.beginPath();
+      ctx.moveTo(ax, height * 0.78);
+      ctx.lineTo(ax, ay + archW * 0.5);
+      ctx.arc(ax + archW * 0.5, ay + archW * 0.5, archW * 0.5, Math.PI, 0, false);
+      ctx.lineTo(ax + archW, height * 0.78);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Stone floor strip
+    ctx.fillStyle = '#c29e6c';
+    ctx.fillRect(0, layout.trayY - 22, width, height - (layout.trayY - 22));
+    ctx.fillStyle = 'rgba(255, 245, 224, 0.35)';
+    ctx.fillRect(0, layout.trayY - 22, width, 4);
+
+    // Sunbeams
+    ctx.save();
+    ctx.globalAlpha = 0.09;
+    ctx.fillStyle = '#fff5d1';
+    for (let i = 0; i < 3; i++) {
+      const bx = width * (0.12 + i * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 110, 0);
+      ctx.lineTo(bx + 260, height);
+      ctx.lineTo(bx + 120, height);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawTray() {
+    const { trayX, trayY, trayW, trayH } = layout;
+    ctx.save();
+    // Drop shadow
+    ctx.fillStyle = 'rgba(58, 39, 18, 0.18)';
+    roundRect(trayX, trayY + 6, trayW, trayH, 16);
+    ctx.fill();
+
+    // Limestone tray
+    const grad = ctx.createLinearGradient(0, trayY, 0, trayY + trayH);
+    grad.addColorStop(0, '#f3e3c3');
+    grad.addColorStop(1, '#dfc497');
+    ctx.fillStyle = grad;
+    roundRect(trayX, trayY, trayW, trayH, 16);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(110, 86, 60, 0.35)';
+    ctx.stroke();
+
+    ctx.fillStyle = '#6e563c';
+    ctx.font = '700 11px "Cinzel", Georgia, serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('GRANARY SUPPLY TRAY', trayX + 18, trayY + 20);
+    ctx.restore();
+  }
+
+  function drawBeam() {
+    if (!layout.hasBeam) return;
+    const { beamCenterX, fulcrumY, beamWidth } = layout;
+    const t = computeTorques();
+    const balanced = Math.abs(t.diff) < 0.01 && t.placedMovable >= (LEVELS[currentLevelIdx].goals.minPlacedOnBeam || 0);
+
+    // Pedestal base
+    ctx.save();
+    ctx.fillStyle = '#8b6f4e';
+    ctx.beginPath();
+    ctx.moveTo(beamCenterX - 58, layout.trayY - 20);
+    ctx.lineTo(beamCenterX + 58, layout.trayY - 20);
+    ctx.lineTo(beamCenterX + 38, fulcrumY + 62);
+    ctx.lineTo(beamCenterX - 38, fulcrumY + 62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fulcrum triangle
+    const fGrad = ctx.createLinearGradient(beamCenterX - 32, fulcrumY - 24, beamCenterX + 32, fulcrumY + 62);
+    fGrad.addColorStop(0, balanced ? '#6fa062' : '#d89b32');
+    fGrad.addColorStop(1, balanced ? '#3d6b34' : '#8a5a12');
+    ctx.fillStyle = fGrad;
+    ctx.beginPath();
+    ctx.moveTo(beamCenterX, fulcrumY - 24);
+    ctx.lineTo(beamCenterX + 38, fulcrumY + 62);
+    ctx.lineTo(beamCenterX - 38, fulcrumY + 62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(44, 33, 22, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Tilted beam
+    ctx.save();
+    ctx.translate(beamCenterX, fulcrumY - 26);
+    ctx.rotate(beamAngle);
+
+    // Beam shadow
+    ctx.fillStyle = 'rgba(44, 33, 22, 0.2)';
+    roundRect(-beamWidth * 0.5, 4, beamWidth, 18, 6);
+    ctx.fill();
+
+    // Cedar wooden beam
+    const bGrad = ctx.createLinearGradient(0, -10, 0, 12);
+    bGrad.addColorStop(0, '#a36b3c');
+    bGrad.addColorStop(0.5, '#865229');
+    bGrad.addColorStop(1, '#683d1c');
+    ctx.fillStyle = bGrad;
+    roundRect(-beamWidth * 0.5, -10, beamWidth, 20, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#472811';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Brass endcaps
+    ctx.fillStyle = '#d49a35';
+    ctx.fillRect(-beamWidth * 0.5 - 2, -10, 12, 20);
+    ctx.fillRect(beamWidth * 0.5 - 10, -10, 12, 20);
+
+    // Distance notch markers & slots
+    SLOTS.forEach((s) => {
+      const lx = s.side * s.dist * layout.step;
+      ctx.fillStyle = hoveredSlot === s.id ? '#fff1b8' : 'rgba(255, 240, 200, 0.8)';
+      ctx.beginPath();
+      ctx.arc(lx, -10, hoveredSlot === s.id ? 9 : 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#472811';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Distance label under beam
+      ctx.fillStyle = '#fff5dc';
+      ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`d=${s.dist}`, lx, 28);
+    });
+
+    // Fulcrum pivot pin
+    ctx.fillStyle = '#f2c96b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5c3c0e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Torque readout pills beneath fulcrum
+    const badgeY = fulcrumY + 78;
+    ctx.font = '700 12.5px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = balanced ? '#2f5a29' : '#4a3520';
+    ctx.fillText(`Left τ = ${t.left}    |    Right τ = ${t.right}`, beamCenterX, badgeY);
+
+    ctx.restore();
+  }
+
+  function drawCistern() {
+    if (!layout.hasCistern) return;
+    const { cisternX, cisternY, cisternW, cisternH, maxLiters, baseWaterL } = layout;
+    const lvl = LEVELS[currentLevelIdx];
+    const targetDisp = lvl.goals.waterTarget;
+    const disp = computeDisplacement();
+    const totalL = baseWaterL + waterDisplay;
+    const waterH = Math.min(cisternH - 10, (totalL / maxLiters) * (cisternH - 18));
+    const waterTopY = cisternY + cisternH - waterH;
+
+    ctx.save();
+    // Stone tank back wall
+    ctx.fillStyle = '#d9ccb2';
+    roundRect(cisternX - 10, cisternY - 6, cisternW + 20, cisternH + 16, 12);
+    ctx.fill();
+    ctx.strokeStyle = hoveredCistern ? '#4db3d6' : 'rgba(92, 70, 46, 0.4)';
+    ctx.lineWidth = hoveredCistern ? 3 : 2;
+    ctx.stroke();
+
+    // Inside tank background
+    ctx.fillStyle = '#f4f8fa';
+    ctx.fillRect(cisternX, cisternY, cisternW, cisternH);
+
+    // Clip to cistern interior for water
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cisternX, cisternY, cisternW, cisternH);
+    ctx.clip();
+
+    // Water body with wavy surface
+    const wGrad = ctx.createLinearGradient(0, waterTopY, 0, cisternY + cisternH);
+    wGrad.addColorStop(0, 'rgba(62, 168, 209, 0.86)');
+    wGrad.addColorStop(1, 'rgba(24, 107, 145, 0.94)');
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.moveTo(cisternX, cisternY + cisternH);
+    for (let x = 0; x <= cisternW; x += 6) {
+      const wave =
+        Math.sin(x * 0.06 + waterWaveTime * 4) * (1.8 + waterRipple * 5) +
+        Math.cos(x * 0.1 - waterWaveTime * 2.8) * (waterRipple * 2.5);
+      ctx.lineTo(cisternX + x, waterTopY + wave);
+    }
+    ctx.lineTo(cisternX + cisternW, cisternY + cisternH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Draw items inside cistern behind glass sheen
+    const inWater = items.filter((it) => it.location === 'cistern');
+    inWater.forEach((it, idx) => {
+      const floats = it.mass < it.volume;
+      const cols = Math.min(3, Math.max(1, inWater.length));
+      const col = idx % cols;
+      const spacing = cisternW / (cols + 1);
+      it.x = cisternX + spacing * (col + 1);
+      const bob = floats ? Math.sin(waterWaveTime * 2.4 + it.bobPhase) * 3 : 0;
+      const targetY = floats
+        ? waterTopY + 6 + bob
+        : cisternY + cisternH - 28 - Math.floor(idx / cols) * 42;
+      it.y += (targetY - it.y) * 0.18;
+      drawItem(it);
+    });
+
+    // Water highlight line
+    ctx.strokeStyle = 'rgba(220, 248, 255, 0.8)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let x = 0; x <= cisternW; x += 6) {
+      const wave =
+        Math.sin(x * 0.06 + waterWaveTime * 4) * (1.8 + waterRipple * 5) +
+        Math.cos(x * 0.1 - waterWaveTime * 2.8) * (waterRipple * 2.5);
+      if (x === 0) ctx.moveTo(cisternX + x, waterTopY + wave);
+      else ctx.lineTo(cisternX + x, waterTopY + wave);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Graduated displacement marks (ΔV relative to baseWaterL)
+    ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'right';
+    for (let l = 1; l <= 7; l++) {
+      const my = cisternY + cisternH - ((baseWaterL + l) / maxLiters) * (cisternH - 18);
+      if (my < cisternY + 12) continue;
+      ctx.strokeStyle = 'rgba(44, 33, 22, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cisternX, my);
+      ctx.lineTo(cisternX + 12, my);
+      ctx.stroke();
+      ctx.fillStyle = '#5c4630';
+      ctx.fillText(`+${l}L`, cisternX - 14, my + 3);
+    }
+
+    // Golden target line
+    if (typeof targetDisp === 'number') {
+      const ty = cisternY + cisternH - ((baseWaterL + targetDisp) / maxLiters) * (cisternH - 18);
+      const hit = Math.abs(disp - targetDisp) <= (lvl.goals.waterTol || 0.15);
+      ctx.strokeStyle = hit ? '#4b7a44' : '#d6901c';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(cisternX - 6, ty);
+      ctx.lineTo(cisternX + cisternW + 6, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = hit ? '#2f5a29' : '#8f5c11';
+      ctx.font = '800 11px "Cinzel", Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`TARGET +${targetDisp}L`, cisternX + cisternW + 14, ty + 4);
+    }
+
+    // Title & Live readout
+    ctx.fillStyle = '#4a3520';
+    ctx.font = '700 11.5px "Cinzel", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ARCHIMEDES CISTERN', cisternX + cisternW * 0.5, cisternY - 14);
+    ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Displaced: +${disp.toFixed(1)} L`, cisternX + cisternW * 0.5, cisternY + cisternH + 26);
+
+    ctx.restore();
+  }
+
+  function drawItem(it) {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    const isDrag = dragging && dragging.item === it;
+    if (isDrag) {
+      ctx.scale(1.08, 1.08);
+      ctx.shadowColor = 'rgba(44, 33, 22, 0.28)';
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 6;
+    }
+
+    // Visual per item kind
+    if (it.kind === 'grain') {
+      // Golden burlap grain sack
+      ctx.fillStyle = '#d9a441';
+      ctx.beginPath();
+      ctx.moveTo(-22, 20);
+      ctx.quadraticCurveTo(-26, -6, -12, -16);
+      ctx.lineTo(12, -16);
+      ctx.quadraticCurveTo(26, -6, 22, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#7c5518';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Tied sack top
+      ctx.fillStyle = '#c28b2c';
+      ctx.beginPath();
+      ctx.moveTo(-10, -16);
+      ctx.lineTo(-14, -24);
+      ctx.lineTo(14, -24);
+      ctx.lineTo(10, -16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (it.kind === 'brass') {
+      // Trapezoid brass weight with ring
+      ctx.fillStyle = '#cfa037';
+      ctx.beginPath();
+      ctx.moveTo(-22, 20);
+      ctx.lineTo(-15, -14);
+      ctx.lineTo(15, -14);
+      ctx.lineTo(22, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#66480f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -19, 6, Math.PI, 0, false);
+      ctx.stroke();
+    } else if (it.kind === 'marble') {
+      // Carved stone block
+      ctx.fillStyle = '#d8d2c7';
+      roundRect(-22, -18, 44, 38, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#6e675d';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Marble vein
+      ctx.strokeStyle = 'rgba(130, 122, 110, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-14, -8);
+      ctx.lineTo(2, 4);
+      ctx.lineTo(16, -2);
+      ctx.stroke();
+    } else if (it.kind === 'cedar') {
+      // Buoyant cedar wood crate
+      ctx.fillStyle = '#b57b45';
+      roundRect(-23, -18, 46, 36, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#5e3918';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-23, -18);
+      ctx.lineTo(23, 18);
+      ctx.moveTo(23, -18);
+      ctx.lineTo(-23, 18);
+      ctx.strokeStyle = 'rgba(94, 57, 24, 0.35)';
+      ctx.stroke();
+    } else if (it.kind === 'amphora') {
+      // Terracotta amphora jar
+      ctx.fillStyle = '#c46441';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 18, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6e2c18';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillRect(-7, -23, 14, 10);
+      ctx.strokeRect(-7, -23, 14, 10);
+    }
+
+    // Mass badge
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#241910';
+    ctx.font = '800 12px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${it.mass}kg`, 0, 2);
+
+    // Volume sub-badge
+    ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = it.kind === 'cedar' ? '#3b240f' : 'rgba(36, 25, 16, 0.8)';
+    ctx.fillText(`${it.volume}L`, 0, 14);
+
+    // Pin indicator for fixed items
+    if (it.fixed) {
+      ctx.fillStyle = '#4a3520';
+      ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('LOCKED', 0, -28);
+    }
+
+    ctx.restore();
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // ---- Main Loop ----
+  let lastTime = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    // Beam spring physics
+    const t = computeTorques();
+    const targetAngle = Math.max(-0.24, Math.min(0.24, t.diff * 0.03));
+    const stiffness = 28;
+    const damping = 5.6;
+    const acc = (targetAngle - beamAngle) * stiffness - beamVel * damping;
+    beamVel += acc * dt;
+    beamAngle += beamVel * dt;
+
+    // Water smooth interpolation & ripples
+    const disp = computeDisplacement();
+    waterDisplay += (disp - waterDisplay) * Math.min(1, dt * 6);
+    waterWaveTime += dt;
+    waterRipple = Math.max(0, waterRipple - dt * 1.1);
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    // Update item positions
+    getTrayPositions();
+    items.forEach((it) => {
+      if (it.location === 'beam' && it.slot) {
+        const pos = getSlotWorldPos(it.slot);
+        it.x = pos.x;
+        it.y = pos.y - 20;
+      }
+    });
+
+    // Render scene
+    drawBackground();
+    drawTray();
+    drawBeam();
+    drawCistern();
+
+    // Draw tray & beam items (cistern items are drawn clipped inside drawCistern)
+    items.forEach((it) => {
+      if (it.location !== 'cistern' && (!dragging || dragging.item !== it)) {
+        drawItem(it);
+      }
+    });
+    // Draw dragging item on top
+    if (dragging) drawItem(dragging.item);
+
+    // Draw particles
+    particles.forEach((p) => {
+      const a = 1 - p.age / p.life;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Check victory condition
+    if (gameStarted && !levelWon && !dragging) {
+      const { allMet } = checkGoals();
+      if (allMet) {
+        winDelayTimer += dt;
+        if (winDelayTimer > 0.65) {
+          levelWon = true;
+          const stars = hintsUsedThisLevel === 0 ? 3 : hintsUsedThisLevel === 1 ? 2 : 1;
+          completedStars[currentLevelIdx] = Math.max(completedStars[currentLevelIdx] || 0, stars);
+          localStorage.setItem('granary_archimedes_stars', JSON.stringify(completedStars));
+          AudioFX.win();
+          winTitle.textContent = `Level ${LEVELS[currentLevelIdx].id} Complete!`;
+          winMessage.textContent =
+            currentLevelIdx === LEVELS.length - 1
+              ? 'You have mastered every scale and cistern in the Grand Granary of Syracuse!'
+              : `Splendid! "${LEVELS[currentLevelIdx].title}" is solved.`;
+          winStars.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+          winOverlay.classList.remove('hidden');
+          renderLevelsGrid();
+        }
+      } else {
+        winDelayTimer = 0;
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // ---- UI Bindings ----
+  function renderLevelsGrid() {
+    levelsGrid.innerHTML = '';
+    LEVELS.forEach((lvl, i) => {
+      const stars = completedStars[i] || 0;
+      const btn = document.createElement('button');
+      btn.className = `level-tile ${i === currentLevelIdx ? 'current' : ''}`;
+      btn.innerHTML = `
+        <span class="level-tile-num">LEVEL ${lvl.id}</span>
+        <span class="level-tile-name">${lvl.title}</span>
+        <span class="level-tile-stars">${stars ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '☆☆☆'}</span>
+      `;
+      btn.addEventListener('click', () => {
+        loadLevel(i);
+        levelsOverlay.classList.add('hidden');
+        startOverlay.classList.add('hidden');
+        gameStarted = true;
+      });
+      levelsGrid.appendChild(btn);
+    });
+  }
+
+  document.getElementById('btn-play').addEventListener('click', () => {
+    AudioFX.ensure();
+    startOverlay.classList.add('hidden');
+    gameStarted = true;
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', () => loadLevel(currentLevelIdx));
+  document.getElementById('btn-replay').addEventListener('click', () => loadLevel(currentLevelIdx));
+  document.getElementById('btn-next').addEventListener('click', () => loadLevel(currentLevelIdx + 1));
+
+  document.getElementById('btn-hint').addEventListener('click', () => {
+    hintsUsedThisLevel++;
+    hintText.textContent = LEVELS[currentLevelIdx].hint;
+    hintToast.classList.remove('hidden');
+  });
+  document.getElementById('btn-close-hint').addEventListener('click', () => {
+    hintToast.classList.add('hidden');
+  });
+
+  document.getElementById('btn-levels').addEventListener('click', () => {
+    renderLevelsGrid();
+    levelsOverlay.classList.remove('hidden');
+  });
+  document.getElementById('btn-close-levels').addEventListener('click', () => {
+    levelsOverlay.classList.add('hidden');
+  });
+
+  const btnSound = document.getElementById('btn-sound');
+  btnSound.addEventListener('click', () => {
+    AudioFX.enabled = !AudioFX.enabled;
+    btnSound.textContent = AudioFX.enabled ? '🔊' : '🔇';
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'r' || e.key === 'R') {
+      if (gameStarted) loadLevel(currentLevelIdx);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    computeLayout();
+  });
+
+  // Init
+  loadLevel(0);
+  renderLevelsGrid();
+  requestAnimationFrame(frame);
+})();

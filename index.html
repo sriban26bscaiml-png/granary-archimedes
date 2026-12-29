@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Granary Archimedes — Logic Puzzle Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <header id="hud">
+      <div class="hud-left">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">⚖</span>
+          <div>
+            <h1>Granary Archimedes</h1>
+            <p id="level-subtitle">Level 1 — First Balance</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="goal-strip" class="hud-center" aria-live="polite"></div>
+
+      <div class="hud-right">
+        <button id="btn-hint" class="btn btn-ghost" title="Show a hint">Hint</button>
+        <button id="btn-reset" class="btn btn-ghost" title="Reset level (R)">Reset</button>
+        <button id="btn-levels" class="btn btn-ghost" title="Choose level">Levels</button>
+        <button id="btn-sound" class="btn btn-icon" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+      </div>
+    </header>
+
+    <main id="canvas-wrap">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="hint-toast" class="hint-toast hidden" role="status">
+        <span class="hint-label">Scroll Hint</span>
+        <p id="hint-text"></p>
+        <button id="btn-close-hint" aria-label="Close hint">×</button>
+      </div>
+
+      <!-- Start Overlay -->
+      <div id="start-overlay" class="overlay">
+        <div class="modal-card start-card">
+          <div class="emblem">⚖</div>
+          <h2>Granary Archimedes</h2>
+          <p class="tagline">
+            Master <strong>leverage</strong>, <strong>torque</strong>, and <strong>water displacement</strong>
+            in the sunlit granary of Syracuse. Drag grain sacks, brass weights, and stone amphorae
+            onto the balance beam or into the cistern to solve each ancient puzzle.
+          </p>
+          <div class="feature-pills">
+            <span>τ = mass × distance</span>
+            <span>ΔV = water displaced</span>
+            <span>6 logic levels</span>
+          </div>
+          <button id="btn-play" class="btn btn-primary btn-lg">Enter the Granary</button>
+        </div>
+      </div>
+
+      <!-- Level Select Overlay -->
+      <div id="levels-overlay" class="overlay hidden">
+        <div class="modal-card levels-card">
+          <div class="modal-header">
+            <h3>Select a Puzzle</h3>
+            <button id="btn-close-levels" class="btn-close" aria-label="Close">×</button>
+          </div>
+          <div id="levels-grid" class="levels-grid"></div>
+        </div>
+      </div>
+
+      <!-- Level Complete Overlay -->
+      <div id="win-overlay" class="overlay hidden">
+        <div class="modal-card win-card">
+          <div class="eureka-stamp">EUREKA!</div>
+          <h3 id="win-title">Puzzle Solved</h3>
+          <p id="win-message">The granary gates swing open.</p>
+          <div id="win-stars" class="stars-row" aria-label="Stars earned"></div>
+          <div class="modal-actions">
+            <button id="btn-replay" class="btn btn-ghost">Replay</button>
+            <button id="btn-next" class="btn btn-primary">Next Level</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer id="footer-bar">
+      <span id="status-tip">Drag items from the stone tray onto beam slots or into the cistern.</span>
+      <span class="formula-badge">Torque τ = m · d &nbsp;|&nbsp; Buoyancy: floats if m &lt; V</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
