@@ -22,7 +22,21 @@
         </div>
       </div>
 
-      <div id="goal-strip" class="hud-center" aria-live="polite"></div>
+      <div id="hud-metrics" class="hud-center" aria-live="polite">
+        <div class="hud-stat">
+          <span class="hud-stat-label">Level</span>
+          <strong id="hud-level-badge">1 / 6</strong>
+        </div>
+        <div class="hud-stat hud-progress-stat">
+          <span class="hud-stat-label">Water Progress</span>
+          <div class="hud-progress-track">
+            <div id="hud-water-bar" class="hud-progress-fill" style="width: 0%"></div>
+          </div>
+          <strong id="hud-water-pct">0%</strong>
+        </div>
+        <div id="hud-status-badge" class="status-badge">In Progress</div>
+        <div id="goal-strip" class="goal-strip"></div>
+      </div>
 
       <div class="hud-right">
         <button id="btn-hint" class="btn btn-ghost" title="Show a hint">Hint</button>

@@ -220,6 +220,10 @@
   const ctx = canvas.getContext('2d');
   const levelSubtitle = document.getElementById('level-subtitle');
   const goalStrip = document.getElementById('goal-strip');
+  const hudLevelBadge = document.getElementById('hud-level-badge');
+  const hudWaterBar = document.getElementById('hud-water-bar');
+  const hudWaterPct = document.getElementById('hud-water-pct');
+  const hudStatusBadge = document.getElementById('hud-status-badge');
   const statusTip = document.getElementById('status-tip');
   const hintToast = document.getElementById('hint-toast');
   const hintText = document.getElementById('hint-text');
@@ -561,7 +565,42 @@
   }
 
   function updateGoalsUI() {
-    const { results } = checkGoals();
+    const lvl = LEVELS[currentLevelIdx];
+    const { results, allMet } = checkGoals();
+    const disp = computeDisplacement();
+
+    // Update level badge
+    hudLevelBadge.textContent = `${lvl.id} / ${LEVELS.length}`;
+
+    // Compute unified water progress percentage
+    let progress = 0;
+    let parts = 0;
+    if (typeof lvl.goals.waterTarget === 'number' && lvl.goals.waterTarget > 0) {
+      progress += Math.min(1, disp / lvl.goals.waterTarget);
+      parts++;
+    }
+    if (typeof lvl.goals.upperCisternTarget === 'number' && lvl.goals.upperCisternTarget > 0) {
+      progress += Math.min(1, upperCisternCollected / lvl.goals.upperCisternTarget);
+      parts++;
+    }
+    if (parts === 0) {
+      progress = allMet ? 1 : 0;
+    } else {
+      progress /= parts;
+    }
+    const pct = Math.round(progress * 100);
+    hudWaterBar.style.width = `${pct}%`;
+    hudWaterPct.textContent = `${pct}%`;
+
+    // Update completion status pill
+    if (levelWon || allMet) {
+      hudStatusBadge.textContent = 'Complete!';
+      hudStatusBadge.classList.add('complete');
+    } else {
+      hudStatusBadge.textContent = 'In Progress';
+      hudStatusBadge.classList.remove('complete');
+    }
+
     goalStrip.innerHTML = results
       .map(
         (r) =>
