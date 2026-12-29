@@ -102,8 +102,8 @@
         { slot: 'L2', kind: 'grain', label: 'Grain', mass: 4, volume: 3 },
       ],
       items: [
-        { id: 'l1-a', kind: 'brass', label: 'Brass', mass: 4, volume: 1 },
-        { id: 'l1-b', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
+        { id: 'l1-a', kind: 'water', label: 'Water', mass: 4, volume: 4 },
+        { id: 'l1-b', kind: 'water', label: 'Water', mass: 2, volume: 2 },
       ],
       goals: {
         balance: true,
@@ -120,8 +120,8 @@
         { slot: 'L1', kind: 'grain', label: 'Grain', mass: 6, volume: 4 },
       ],
       items: [
-        { id: 'l2-a', kind: 'brass', label: 'Brass', mass: 2, volume: 1 },
-        { id: 'l2-b', kind: 'brass', label: 'Brass', mass: 1, volume: 1 },
+        { id: 'l2-a', kind: 'water', label: 'Water', mass: 2, volume: 2 },
+        { id: 'l2-b', kind: 'water', label: 'Water', mass: 1, volume: 1 },
       ],
       goals: {
         balance: true,
@@ -136,8 +136,8 @@
       hint: 'Drop items into the water cistern so displaced volume equals 5 L. Remember: floating wood displaces less than its full volume!',
       fixed: [],
       items: [
-        { id: 'l3-a', kind: 'marble', label: 'Marble', mass: 5, volume: 2 },
-        { id: 'l3-b', kind: 'amphora', label: 'Amphora', mass: 4, volume: 3 },
+        { id: 'l3-a', kind: 'water', label: 'Water', mass: 2, volume: 2 },
+        { id: 'l3-b', kind: 'water', label: 'Water', mass: 3, volume: 3 },
         { id: 'l3-c', kind: 'cedar', label: 'Cedar', mass: 1, volume: 3 },
         { id: 'l3-d', kind: 'brass', label: 'Brass', mass: 3, volume: 1 },
       ],
@@ -156,9 +156,9 @@
         { slot: 'L3', kind: 'grain', label: 'Grain', mass: 4, volume: 3 },
       ],
       items: [
-        { id: 'l4-a', kind: 'brass', label: 'Brass', mass: 3, volume: 1 },
-        { id: 'l4-b', kind: 'grain', label: 'Grain', mass: 2, volume: 2 },
-        { id: 'l4-c', kind: 'brass', label: 'Brass', mass: 1, volume: 1 },
+        { id: 'l4-a', kind: 'water', label: 'Water', mass: 3, volume: 3 },
+        { id: 'l4-b', kind: 'water', label: 'Water', mass: 2, volume: 2 },
+        { id: 'l4-c', kind: 'water', label: 'Water', mass: 1, volume: 1 },
       ],
       goals: {
         balance: true,
@@ -849,7 +849,7 @@
     ctx.fillStyle = '#6e563c';
     ctx.font = '700 11px "Cinzel", Georgia, serif';
     ctx.textAlign = 'left';
-    ctx.fillText('GRANARY SUPPLY TRAY', trayX + 18, trayY + 20);
+    ctx.fillText('GRAIN ELEVATOR BASIN — WATER PARCELS', trayX + 18, trayY + 20);
     ctx.restore();
   }
 
@@ -1085,7 +1085,34 @@
     }
 
     // Visual per item kind
-    if (it.kind === 'grain') {
+    if (it.kind === 'water') {
+      // Sealed shimmering water parcel at bottom of grain elevator
+      const wGrad = ctx.createRadialGradient(-6, -6, 4, 0, 2, 26);
+      wGrad.addColorStop(0, '#9be8ff');
+      wGrad.addColorStop(0.55, '#2fa4d4');
+      wGrad.addColorStop(1, '#146287');
+      ctx.fillStyle = wGrad;
+      roundRect(-22, -17, 44, 37, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#0e4561';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Glossy highlight arc
+      ctx.strokeStyle = 'rgba(235, 252, 255, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -7);
+      ctx.quadraticCurveTo(-8, -13, 0, -11);
+      ctx.stroke();
+      // Brass neck stopper & binding strap
+      ctx.fillStyle = '#d49a35';
+      ctx.fillRect(-7, -23, 14, 7);
+      ctx.strokeStyle = '#5c3c0e';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-7, -23, 14, 7);
+      ctx.fillStyle = 'rgba(212, 154, 53, 0.85)';
+      ctx.fillRect(-22, -3, 44, 4);
+    } else if (it.kind === 'grain') {
       // Golden burlap grain sack
       ctx.fillStyle = '#d9a441';
       ctx.beginPath();
